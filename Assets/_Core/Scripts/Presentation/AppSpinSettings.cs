@@ -217,35 +217,16 @@ namespace AnimeWheel.Presentation
                     VisualElement dialog = Dialog("Подключение к RANDOM.ORG");
                     dialog.Add(Text("Проверяем доступность источника.", "muted"));
                     dialog.Add(Button("Продолжить локально", request.Cancel, "gold"));
-                    try
-                    {
-                        await randomOrg.CheckQuota(request.Token);
-                    }
-                    catch (Exception exception) when (exception is IOException or OperationCanceledException)
-                    {
-                        session.RandomFailure = request.IsCancellationRequested ? "Выбран локальный источник." : exception.Message;
-                    }
                 }
-                await randomOrg.Generate(session, session.InitializeDraw, request.Token);
+                await sessions.Start(session, request.Token, lifetime.Token);
                 if (disposed)
-                    return;
-                if (!ChangeData(() =>
-                {
-                    WheelSession previous = ActiveSession;
-                    if (previous != null)
-                    {
-                        if (previous.Pending != null)
-                            previous.Apply(previous.Pending.Number);
-                        if (previous.Active)
-                            previous.Interrupted = true;
-                    }
-                    database.Data.Sessions.Add(session);
-                }))
                     return;
                 OpenWheel(session);
                 automatic = session.Automatic;
             }
-            catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidOperationException)
+            catch (OperationCanceledException) when (disposed) { }
+            catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidOperationException or
+                IOException or UnauthorizedAccessException)
             {
                 if (!disposed)
                     Notify("Ошибка запуска", exception.Message);

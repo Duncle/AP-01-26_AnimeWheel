@@ -31,6 +31,34 @@ namespace AnimeWheel.Infrastructure
             public int amount = 1;
         }
 
+        [Serializable]
+        private sealed class PointaucList
+        {
+            public PointaucLot[] lots;
+        }
+
+        [Serializable]
+        private sealed class PointaucLot
+        {
+            public string name;
+            public int amount = 1;
+            public PointaucContributor[] contributors;
+            public string[] investors;
+        }
+
+        [Serializable]
+        private sealed class PointaucContributor
+        {
+            public string name;
+            public int amount;
+        }
+
+        [Serializable]
+        private sealed class NameList
+        {
+            public string[] entries;
+        }
+
         private sealed class CsvRow
         {
             public int Line;
@@ -46,57 +74,122 @@ namespace AnimeWheel.Infrastructure
 
         public static string WriteParticipants(IReadOnlyList<WheelCandidate> entries, bool csv)
         {
-            if (!csv)
-                return JsonUtility.ToJson(new ParticipantList
-                {
-                    entries = entries.Select(entry => new Participant
-                        { name = entry.Name, amount = entry.Weight, adviser = entry.Adviser }).ToArray()
-                }, true);
+            if (csv)
+                return string.Join("\n", entries.Select(entry =>
+                    entry.Name.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                    entry.Weight.ToString(CultureInfo.InvariantCulture)));
 
-            var output = new StringBuilder();
-            foreach (WheelCandidate entry in entries)
-                WriteRow(output, entry.Name, entry.Weight.ToString(CultureInfo.InvariantCulture));
-            return output.ToString();
+            return JsonUtility.ToJson(new PointaucList
+            {
+                lots = entries.Select(entry => new PointaucLot
+                {
+                    name = entry.Name,
+                    amount = entry.Weight,
+                    contributors = string.IsNullOrWhiteSpace(entry.Adviser)
+                        ? Array.Empty<PointaucContributor>()
+                        : new[] { new PointaucContributor { name = entry.Adviser, amount = 0 } }
+                }).ToArray()
+            }, true);
         }
 
         public static List<WheelCandidate> ReadParticipants(string text, bool csv)
         {
-            var entries = new List<WheelCandidate>();
-            if (csv)
-            {
-                var rows = ReadCsv(text);
-                for (int i = 0; i < rows.Count; i++)
-                {
-                    CsvRow row = rows[i];
-                    if (i == 0 && IsParticipantHeader(row))
-                        continue;
-                    if (row.Fields.Count > 2)
-                        throw CsvError(row, "ожидаются название и необязательный вес.");
-                    string amount = row.Fields.Count == 2 ? row.Fields[1].Trim() : "";
-                    int weight = 1;
-                    if (amount.Length > 0 && !int.TryParse(amount, NumberStyles.Integer, CultureInfo.InvariantCulture, out weight))
-                        throw CsvError(row, "вес должен быть целым числом.");
-                    entries.Add(CreateParticipant(row.Fields[0], "", weight, $"Строка {row.Line}"));
-                }
-            }
-            else
-            {
-                string json = text.Trim().TrimStart('\ufeff').TrimStart();
-                if (json.StartsWith("[", StringComparison.Ordinal))
-                    json = "{\"entries\":" + json + "}";
-                ParticipantList list = JsonUtility.FromJson<ParticipantList>(json);
-                if (list?.entries == null)
-                    throw new FormatException("В JSON ожидается список участников с полями name и amount.");
-                for (int i = 0; i < list.entries.Length; i++)
-                {
-                    Participant item = list.entries[i];
-                    if (item == null)
-                        throw new FormatException($"Участник {i + 1} не заполнен.");
-                    entries.Add(CreateParticipant(item.name, item.adviser, item.amount, $"Участник {i + 1}"));
-                }
-            }
+            text = text.TrimStart('\ufeff').Trim();
+            var entries = csv ? ReadParticipantRows(text) : ReadParticipantJson(text);
             if (entries.Count is 0 or > 1000)
                 throw new FormatException("Список должен содержать от 1 до 1000 участников.");
+            return entries;
+        }
+
+        private static List<WheelCandidate> ReadParticipantRows(string text)
+        {
+            var entries = new List<WheelCandidate>();
+            string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            bool pointauc = lines.Any(line =>
+            {
+                int separator = line.LastIndexOf('|');
+                if (separator < 0)
+                    return false;
+                string remainder = line.Substring(separator + 1);
+                return remainder.IndexOfAny(new[] { ',', ';', '"' }) < 0;
+            });
+            if (pointauc)
+            {
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i].Trim();
+                    if (line.Length == 0)
+                        continue;
+                    int separator = line.LastIndexOf('|');
+                    string name = separator < 0 ? line : line.Substring(0, separator).Trim();
+                    string amount = separator < 0 ? "" : line.Substring(separator + 1).Trim();
+                    entries.Add(CreateParticipant(name, "", ParticipantWeight(amount, i + 1), $"Строка {i + 1}"));
+                }
+                return entries;
+            }
+
+            var rows = ReadCsv(text);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                CsvRow row = rows[i];
+                if (i == 0 && IsParticipantHeader(row))
+                    continue;
+                if (row.Fields.Count > 2)
+                    throw CsvError(row, "ожидаются название и необязательный вес.");
+                string amount = row.Fields.Count == 2 ? row.Fields[1].Trim() : "";
+                entries.Add(CreateParticipant(row.Fields[0], "", ParticipantWeight(amount, row.Line), $"Строка {row.Line}"));
+            }
+            return entries;
+        }
+
+        private static int ParticipantWeight(string amount, int line)
+        {
+            if (amount.Length == 0)
+                return 1;
+            if (!int.TryParse(amount, NumberStyles.Integer, CultureInfo.InvariantCulture, out int weight))
+                throw new FormatException($"Строка {line}: вес должен быть целым числом.");
+            return weight;
+        }
+
+        private static List<WheelCandidate> ReadParticipantJson(string text)
+        {
+            if (text.StartsWith("[", StringComparison.Ordinal))
+            {
+                if (text.Substring(1).TrimStart().StartsWith("\"", StringComparison.Ordinal))
+                {
+                    var names = JsonUtility.FromJson<NameList>("{\"entries\":" + text + "}");
+                    return names.entries.Select((name, index) =>
+                        CreateParticipant(name, "", 1, $"Участник {index + 1}")).ToList();
+                }
+                text = "{\"lots\":" + text + "}";
+            }
+
+            var entries = new List<WheelCandidate>();
+            var archive = JsonUtility.FromJson<PointaucList>(text);
+            if (archive?.lots != null)
+            {
+                for (int i = 0; i < archive.lots.Length; i++)
+                {
+                    PointaucLot lot = archive.lots[i];
+                    if (lot == null)
+                        throw new FormatException($"Участник {i + 1} не заполнен.");
+                    var advisers = lot.contributors?.Select(item => item?.name) ?? lot.investors ?? Array.Empty<string>();
+                    string adviser = string.Join(", ", advisers.Where(name => !string.IsNullOrWhiteSpace(name)));
+                    entries.Add(CreateParticipant(lot.name, adviser, lot.amount, $"Участник {i + 1}"));
+                }
+                return entries;
+            }
+
+            var legacy = JsonUtility.FromJson<ParticipantList>(text);
+            if (legacy?.entries == null)
+                throw new FormatException("В JSON ожидается список lots из Pointauc или список entries из Anime Wheel.");
+            for (int i = 0; i < legacy.entries.Length; i++)
+            {
+                Participant item = legacy.entries[i];
+                if (item == null)
+                    throw new FormatException($"Участник {i + 1} не заполнен.");
+                entries.Add(CreateParticipant(item.name, item.adviser, item.amount, $"Участник {i + 1}"));
+            }
             return entries;
         }
 

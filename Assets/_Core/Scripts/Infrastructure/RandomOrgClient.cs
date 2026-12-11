@@ -4,12 +4,13 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using AnimeWheel.Application;
 using AnimeWheel.Domain;
 using UnityEngine.Networking;
 
 namespace AnimeWheel.Infrastructure
 {
-    internal sealed class RandomOrgClient
+    internal sealed class RandomOrgClient : IWheelSessionRandom
     {
         public const int BlockSize = 512;
         private const string BaseUrl = "https://www.random.org/";

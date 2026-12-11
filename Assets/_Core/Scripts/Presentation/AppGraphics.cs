@@ -25,7 +25,7 @@ namespace AnimeWheel.Presentation
         private void Draw(MeshGenerationContext context)
         {
             Painter2D pen = context.painter2D;
-            Color ink = theme[filled ? Role.OnAccent : Role.Text];
+            Color ink = theme[ClassListContains("gold-text") ? Role.Gold : filled ? Role.OnAccent : Role.Text];
             pen.strokeColor = ink;
             pen.fillColor = ink;
             pen.lineWidth = Mathf.Max(1f, contentRect.width / 15f);
@@ -72,6 +72,25 @@ namespace AnimeWheel.Presentation
                     Line(2, 5, 22, 5);
                     Line(2, 12, 22, 12);
                     Line(2, 19, 22, 19);
+                    break;
+                case "more":
+                    Circle(12, 5, 1.6f, true);
+                    Circle(12, 12, 1.6f, true);
+                    Circle(12, 19, 1.6f, true);
+                    break;
+                case "chevron-up":
+                    Line(5, 15, 12, 8, 19, 15);
+                    break;
+                case "snowflake":
+                    Line(12, 2, 12, 22);
+                    Line(3, 7, 21, 17);
+                    Line(3, 17, 21, 7);
+                    Line(9, 4, 12, 7, 15, 4);
+                    Line(9, 20, 12, 17, 15, 20);
+                    Line(3, 10, 7, 9, 6, 5);
+                    Line(18, 19, 17, 15, 21, 14);
+                    Line(3, 14, 7, 15, 6, 19);
+                    Line(18, 5, 17, 9, 21, 10);
                     break;
                 case "play":
                     Polygon(7, 3, 21, 12, 7, 21);

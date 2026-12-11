@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using AnimeWheel.Application;
 using AnimeWheel.Domain;
 using AnimeWheel.Infrastructure;
 using UnityEngine;
@@ -110,7 +111,7 @@ namespace AnimeWheel.Presentation
                 {
                     var toggle = (Toggle)row;
                     CatalogTitle title = visible[index];
-                    toggle.text = title.Frozen ? $"❄ {title.Name}" : title.Name;
+                    toggle.text = title.Frozen ? $"{title.Name} · Заморожен" : title.Name;
                     toggle.userData = title.Id;
                     toggle.SetValueWithoutNotify(selected.Contains(title.Id));
                 }
@@ -343,31 +344,32 @@ namespace AnimeWheel.Presentation
             confirm.SetEnabled(false);
             dialog.Add(Rule());
             dialog.Add(FieldLine("Формат", format));
-#if UNITY_EDITOR
-            dialog.Add(Actions(Button("Открыть файл", () =>
-            {
-                string path = UnityEditor.EditorUtility.OpenFilePanelWithFilters("Импорт списка", "",
-                    jsonOnly ? new[] { "Файл JSON", "json" } : new[] { "Списки JSON, CSV и TXT", "json,csv,txt" });
-                if (string.IsNullOrEmpty(path))
-                    return;
-                try
+            if (files.IsAvailable)
+                dialog.Add(Actions(Button("Открыть файл", async () =>
                 {
-                    string value = ListExchange.ReadUtf8(path);
-                    format.SetValueWithoutNotify(Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase) ? json : csv);
-                    input.value = value;
-                    Refresh();
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
-                {
-                    parsed = null;
-                    confirm.SetEnabled(false);
-                    preview.text = "Не удалось прочитать файл UTF-8.";
-                    preview.RemoveFromClassList("hidden");
-                    preview.AddToClassList("error-text");
-                    themes.Apply(preview);
-                }
-            }, "gold", "upload")));
-#endif
+                    try
+                    {
+                        ImportedTextFile file = await files.Pick(jsonOnly: jsonOnly);
+                        if (file == null || dialog.panel == null)
+                            return;
+                        string extension = Path.GetExtension(file.Name);
+                        format.SetValueWithoutNotify(jsonOnly || extension.Equals(".json", StringComparison.OrdinalIgnoreCase)
+                            ? json : csv);
+                        input.SetValueWithoutNotify(file.Text);
+                        Refresh();
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
+                    {
+                        if (dialog.panel == null)
+                            return;
+                        parsed = null;
+                        confirm.SetEnabled(false);
+                        preview.text = "Не удалось прочитать файл UTF-8.";
+                        preview.RemoveFromClassList("hidden");
+                        preview.AddToClassList("error-text");
+                        themes.Apply(preview);
+                    }
+                }, "gold", "upload")));
             dialog.Add(input);
             dialog.Add(preview);
             dialog.Add(Actions(Button("Отмена", CloseOverlay), confirm));
@@ -414,26 +416,23 @@ namespace AnimeWheel.Presentation
                 GUIUtility.systemCopyBuffer = content;
                 status.text = "Скопировано";
             }, "gold"));
-#if UNITY_EDITOR
-            actions.Add(Button("Сохранить файл", () =>
-            {
-                string path = UnityEditor.EditorUtility.SaveFilePanel("Сохранить список", "", "anime-list", extension);
-                if (string.IsNullOrEmpty(path))
-                    return;
-                try
+            if (files.IsAvailable)
+                actions.Add(Button("Сохранить файл", () =>
                 {
-                    File.WriteAllText(path, content, new UTF8Encoding(csv));
-                    status.text = "Файл сохранён";
-                    status.RemoveFromClassList("error-text");
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    status.text = "Не удалось сохранить файл.";
-                    status.AddToClassList("error-text");
-                }
-                themes.Apply(status);
-            }, "primary", "download"));
-#endif
+                    try
+                    {
+                        if (!files.Save($"anime-list.{extension}", content, csv))
+                            return;
+                        status.text = "Файл передан на сохранение.";
+                        status.RemoveFromClassList("error-text");
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        status.text = "Не удалось сохранить файл.";
+                        status.AddToClassList("error-text");
+                    }
+                    themes.Apply(status);
+                }, "primary", "download"));
             dialog.Add(actions);
             dialog.Add(status);
             themes.Apply(dialog);

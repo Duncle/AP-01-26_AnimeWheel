@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using AnimeWheel.Application;
 using AnimeWheel.Domain;
 using UnityEngine;
 
@@ -98,7 +99,7 @@ namespace AnimeWheel.Infrastructure
         }
     }
 
-    internal sealed class LocalDatabase
+    internal sealed class LocalDatabase : IWheelSessionStore
     {
         private readonly string path;
         private string saved;
@@ -106,6 +107,7 @@ namespace AnimeWheel.Infrastructure
 
         public AnimeData Data { get; private set; } = new();
         public string LoadError { get; }
+        public List<WheelSession> Sessions => Data.Sessions;
 
         public LocalDatabase(string directory)
         {

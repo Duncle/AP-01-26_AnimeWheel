@@ -21,7 +21,7 @@ namespace AnimeWheel.Infrastructure
     internal sealed class MusicLibrary : IDisposable
     {
         private const string Key = "AnimeWheel.Music.v1";
-        private readonly string directory = Path.Combine(Application.persistentDataPath, "music");
+        private readonly string directory = Path.Combine(UnityEngine.Application.persistentDataPath, "music");
         private readonly GameObject host;
         private readonly AudioSource source;
         private readonly Playlist playlist;

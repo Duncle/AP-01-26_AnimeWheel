@@ -36,12 +36,11 @@
 }
 .catalog-title-input .unity-base-text-field__input:focus { border-bottom-width: 1px; }
 .catalog-freeze-notice { margin: 9px 0 5px; padding: 9px; border-radius: 8px; }
-.catalog-freeze-notice .catalog-frost { font-size: 28px; margin-right: 9px; }
+.catalog-freeze-notice .catalog-frost { width: 23px; height: 23px; margin-right: 9px; }
 .library-empty > .text { margin-bottom: 5px; }
 
 .library-import-sources { margin: 8px 0 11px; }
 .library-import-sources > .button { flex-grow: 1; flex-basis: 0; }
-.library-import-source .multiline { max-height: 133px; }
 .library-import-source .multiline .unity-base-text-field__input { min-height: 95px; }
 .library-import-scroll { max-height: 282px; }
 .import-preview-heading { margin: 4px 0 9px; }

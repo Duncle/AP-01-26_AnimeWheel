@@ -128,7 +128,7 @@ namespace AnimeWheel.Presentation
             add.tooltip = "Добавить тайтл";
             if (compact)
             {
-                Button menu = Button("⋮", OpenCatalogMenu, "flat");
+                Button menu = Button(string.Empty, OpenCatalogMenu, "flat", "more");
                 menu.tooltip = "Действия и фильтры базы";
                 Header(content, "База аниме", add, menu);
             }
@@ -225,7 +225,7 @@ namespace AnimeWheel.Presentation
             if (!compact)
             {
                 VisualElement head = Element("table-row", "table-head", "raised", "edge");
-                Button sort = Button(catalogByName && catalogReverseName ? "Название ▾" : "Название ▴", () =>
+                Button sort = Button(catalogByName && catalogReverseName ? "Название ↓" : "Название ↑", () =>
                 {
                     catalogReverseName = catalogByName && !catalogReverseName;
                     catalogByName = true;
@@ -266,7 +266,7 @@ namespace AnimeWheel.Presentation
                     labels.Add(Text(advisers + title.Status, "small", "muted"));
                     row.Add(labels);
                     if (title.Frozen)
-                        row.Add(Text("❄", "catalog-frost", "gold-text"));
+                        row.Add(CatalogFrostIcon());
                     row.Add(Text("›", "catalog-chevron"));
                 }
                 else
@@ -276,7 +276,7 @@ namespace AnimeWheel.Presentation
                     VisualElement status = Element("catalog-table-cell");
                     status.Add(LibraryChip(title.Status, title.Status == WatchStatuses[2] ? "gold-text" : null));
                     row.Add(status);
-                    row.Add(Text(title.Frozen ? "❄  Заморожен" :
+                    row.Add(Text(title.Frozen ? "Заморожен" :
                         title.Status == WatchStatuses[2] ? "Просмотрен" : "Участвует",
                         title.Frozen ? "gold-text" : "catalog-admission"));
                 }
@@ -289,6 +289,14 @@ namespace AnimeWheel.Presentation
             themes.Apply(target);
         }
 
+        private ThemeIcon CatalogFrostIcon()
+        {
+            var icon = new ThemeIcon(themes, "snowflake");
+            icon.AddToClassList("catalog-frost");
+            icon.AddToClassList("gold-text");
+            return icon;
+        }
+
         private void RefreshCatalogDetails(VisualElement target, CatalogTitle selection)
         {
             target.Clear();
@@ -299,11 +307,11 @@ namespace AnimeWheel.Presentation
             VisualElement detail = Card("detail", "catalog-detail");
             if (compact)
             {
-                Button close = Button("⌃", () =>
+                Button close = Button(string.Empty, () =>
                 {
                     catalogDetailsVisible = false;
                     RenderPage();
-                }, "flat");
+                }, "flat", "chevron-up");
                 close.AddToClassList("catalog-detail-handle");
                 close.tooltip = "Свернуть карточку";
                 detail.Add(close);
@@ -381,7 +389,7 @@ namespace AnimeWheel.Presentation
                 name.tooltip = "Название тайтла";
                 top.Add(name);
                 if (compact && title.Frozen)
-                    top.Add(LibraryChip("❄  Заморожен", "gold-text"));
+                    top.Add(LibraryChip("Заморожен", "gold-text"));
                 detail.Add(top);
             }
 
@@ -399,7 +407,7 @@ namespace AnimeWheel.Presentation
                 if (title.Frozen && !compact)
                 {
                     VisualElement notice = Row("raised", "catalog-freeze-notice");
-                    notice.Add(Text("❄", "catalog-frost", "gold-text"));
+                    notice.Add(CatalogFrostIcon());
                     VisualElement labels = Element();
                     labels.Add(Text("Заморожен", "strong"));
                     labels.Add(Text("Не участвует в сессиях выбора.", "small", "muted"));
@@ -531,7 +539,6 @@ namespace AnimeWheel.Presentation
             TextField input = Field(showSamples ? SampleImport : string.Empty, true);
             input.tooltip = "Одна запись на строку. Формат «Название # Советчик».";
             input.textEdition.placeholder = "Название # Советчик";
-            input.verticalScrollerVisibility = ScrollerVisibility.Auto;
             VisualElement preview = Element("import-preview");
             Label summary = Text(string.Empty, "notice", "raised", "strong");
             ImportRow[] rows = Array.Empty<ImportRow>();
@@ -584,28 +591,28 @@ namespace AnimeWheel.Presentation
                 source.Clear();
                 if (file)
                 {
-#if UNITY_EDITOR
-                    source.Add(Button("Выбрать TXT", () =>
-                    {
-                        string path = UnityEditor.EditorUtility.OpenFilePanel("Импорт списка", "", "txt");
-                        if (path.Length == 0)
-                            return;
-                        try
+                    if (files.IsAvailable)
+                        source.Add(Button("Выбрать TXT", async () =>
                         {
-                            input.value = ListExchange.ReadUtf8(path);
-                            ShowSource(false);
-                            RefreshPreview();
-                        }
-                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
-                        {
-                            source.Add(Text("Не удалось прочитать TXT в кодировке UTF-8.", "error-text"));
-                            themes.Apply(source);
-                        }
-                    }, "gold", "upload"));
-#else
-                    source.Add(Text("Выбор файла появится после подключения файловой службы. Список можно вставить как текст.",
-                        "notice", "muted", "edge"));
-#endif
+                            try
+                            {
+                                var selected = await files.Pick(txtOnly: true);
+                                if (selected == null || source.panel == null || !fileSource)
+                                    return;
+                                input.SetValueWithoutNotify(selected.Text);
+                                ShowSource(false);
+                                RefreshPreview();
+                            }
+                            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
+                            {
+                                if (source.panel == null || !fileSource)
+                                    return;
+                                source.Add(Text("Не удалось прочитать TXT в кодировке UTF-8.", "error-text"));
+                                themes.Apply(source);
+                            }
+                        }, "gold", "upload"));
+                    else
+                        source.Add(Text("Вставьте список как текст.", "notice", "muted", "edge"));
                 }
                 else
                 {
@@ -1044,10 +1051,17 @@ namespace AnimeWheel.Presentation
                 Button("Экспорт проверки", () => OpenVerificationPreview(session), string.Empty, "download")));
         }
 
-        private static void AddHistoryCheck(VisualElement group, string label, bool success)
+        private void AddHistoryCheck(VisualElement group, string label, bool success)
         {
             VisualElement row = Row("check-row", "edge");
-            row.Add(Text(success ? "✓" : "—", "strong", "center-text", success ? "check-fill" : "library-check-pending"));
+            if (success)
+            {
+                var check = new ThemeIcon(themes, "check", true);
+                check.AddToClassList("check-fill");
+                row.Add(check);
+            }
+            else
+                row.Add(Text("—", "strong", "center-text", "library-check-pending"));
             row.Add(Text(label, "strong", "grow"));
             group.Add(row);
         }

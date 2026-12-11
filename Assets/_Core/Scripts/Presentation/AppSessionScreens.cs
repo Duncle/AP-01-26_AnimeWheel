@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using AnimeWheel.Domain;
@@ -55,7 +56,7 @@ namespace AnimeWheel.Presentation
                 draft = value;
             }
         }
-        private WheelSession ActiveSession => database.Data.Sessions.LastOrDefault(session => session.Active);
+        private WheelSession ActiveSession => sessions.Active;
         private WheelSession CurrentSession => database.Data.Sessions.Find(session => session.Id == displayedSessionId)
             ?? ActiveSession ?? database.Data.Sessions.LastOrDefault();
 
@@ -850,17 +851,23 @@ namespace AnimeWheel.Presentation
                 return;
             autoSpin?.Pause();
             randomBusy = true;
+            WheelStep step;
             using (var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token))
             {
                 randomRequest = request;
                 try
                 {
                     RenderPage();
-                    await randomOrg.Generate(session, (read, offset) => session.Prepare(read, offset), request.Token);
-                    if (disposed || !ReferenceEquals(session, CurrentSession) || !ChangeData(() => { }))
+                    step = await sessions.Prepare(session.Id, request.Token, lifetime.Token);
+                    if (disposed || step == null || !ReferenceEquals(session, CurrentSession))
                         return;
                 }
-                catch (Exception exception) when (exception is FormatException or InvalidOperationException)
+                catch (OperationCanceledException) when (disposed)
+                {
+                    return;
+                }
+                catch (Exception exception) when (exception is FormatException or InvalidOperationException or
+                    IOException or UnauthorizedAccessException)
                 {
                     if (!disposed)
                         Notify("Ошибка крутки", exception.Message);
@@ -875,8 +882,12 @@ namespace AnimeWheel.Presentation
                 }
             }
 
+            AnimateSpin(session, step);
+        }
+
+        private void AnimateSpin(WheelSession session, WheelStep step)
+        {
             landedOptions = null;
-            WheelStep step = session.Pending;
             float initial = Mathf.Repeat(rotation, 360f);
             float target = SectorAngle(session.Options(), step.Choice);
             float landing = initial + 1080f + Mathf.Repeat(target - initial, 360f);
@@ -915,8 +926,17 @@ namespace AnimeWheel.Presentation
             spinning?.Pause();
             spinning = null;
             var sectors = session.Options().ToArray();
-            if (!ChangeData(() => session.Apply(step.Number)))
+            try
+            {
+                if (!sessions.Complete(session.Id, step.Number))
+                    return;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                RenderPage();
+                Notify("Ошибка записи базы", exception.Message);
                 return;
+            }
             landedOptions = sectors;
             rotation = SectorAngle(sectors, step.Choice);
             if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel)
@@ -942,16 +962,21 @@ namespace AnimeWheel.Presentation
             dialog.Add(Text("Сессия сохранится в истории."));
             dialog.Add(Actions(Button("Отмена", CloseOverlay), Button("Завершить", () =>
             {
-                if (session.Pending != null)
-                    FinishSpin();
-                if (CurrentSession != session || !ChangeData(() =>
+                try
                 {
-                    if (session.Active)
-                        session.Interrupted = true;
-                }))
+                    if (CurrentSession != session || !sessions.Interrupt(session.Id))
+                        return;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    RenderPage();
+                    Notify("Ошибка записи базы", exception.Message);
                     return;
+                }
                 automatic = false;
+                spinning?.Pause();
                 autoSpin?.Pause();
+                spinning = autoSpin = null;
                 OpenSessionHistory(session);
             }, "primary")));
         }

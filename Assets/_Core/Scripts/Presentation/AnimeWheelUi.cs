@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using AnimeWheel.Application;
 using AnimeWheel.Infrastructure;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -36,8 +37,13 @@ namespace AnimeWheel.Presentation
         private VisualElement dialogTrigger;
         private float volume = 70;
 
-        public AnimeWheelUi(VisualElement root)
+        private readonly ITextFileExchange files;
+        private readonly WheelSessionService sessions;
+
+        public AnimeWheelUi(VisualElement root, ITextFileExchange files)
         {
+            this.files = files;
+            sessions = new WheelSessionService(database, randomOrg);
             app = root.Q("app") ?? throw new InvalidOperationException("AnimeWheel.uxml is required.");
             navigation = app.Q("navigation");
             mobileHeader = app.Q("mobile-header");
@@ -45,7 +51,8 @@ namespace AnimeWheel.Presentation
             player = app.Q("player");
             overlay = app.Q("overlay");
             app.focusable = true;
-            Font runtimeFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font runtimeFont = Resources.Load<Font>("AnimeWheel/GolosText")
+                ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (runtimeFont != null)
                 app.style.unityFont = runtimeFont;
             app.RegisterCallback<GeometryChangedEvent>(OnResize);
@@ -335,6 +342,8 @@ namespace AnimeWheel.Presentation
             if (value == null)
                 value = string.Empty;
             var field = new TextField { multiline = multiline, value = value };
+            if (multiline)
+                field.verticalScrollerVisibility = ScrollerVisibility.Auto;
             field.AddToClassList("field");
             field.EnableInClassList("multiline", multiline);
             return field;

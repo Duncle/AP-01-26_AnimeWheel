@@ -7,6 +7,8 @@ description: Work on Anime Wheel C#, UI Toolkit, scenes, or Unity verification w
 
 Начни с [архитектуры приложения](../../../Assets/_Core/Documentation/Architecture.md) и нужного раздела [спецификации](../../../Assets/_Core/Documentation/Wheel_Web_Design_and_Development_Spec.md). Версию Unity возьми из `ProjectSettings/ProjectVersion.txt`. Для Unity API используй официальное руководство из `using-unity`, а для CLI — [unity-cli](../unity-cli/SKILL.md).
 
+Для задач по интерфейсу открой [UI-референсы](../../../Design/UI%20References/README.md) и соответствующие PNG до начала реализации. Сверяй широкую раскладку с левой частью, портретную с правой. Используй цветовые роли приложения, чтобы новый экран поддерживал настройки темы.
+
 ## Работа без запуска интерактивного Editor
 
 1. Проверь состояние Git и существующие файлы. Сохраняй пользовательские правки, GUID и ссылки Unity. Для кода, UXML, USS и документов работай с файлами и средствами Rider, которые не переключают фокус.

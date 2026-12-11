@@ -1,0 +1,363 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using AnimeWheel.Domain;
+using UnityEngine;
+
+namespace AnimeWheel.Infrastructure
+{
+    internal static class ListExchange
+    {
+        private static readonly string[] CatalogColumns =
+        {
+            "kind", "id", "name", "amount", "advisers", "status", "started", "finished", "frozen", "groupId"
+        };
+        private static readonly string[] Statuses = { "Не начато", "Смотрю", "Просмотрено" };
+
+        [Serializable]
+        private sealed class ParticipantList
+        {
+            public Participant[] entries;
+        }
+
+        [Serializable]
+        private sealed class Participant
+        {
+            public string name;
+            public string adviser;
+            public int amount = 1;
+        }
+
+        private sealed class CsvRow
+        {
+            public int Line;
+            public List<string> Fields = new();
+        }
+
+        public static string ReadUtf8(string path)
+        {
+            var bytes = File.ReadAllBytes(path);
+            int offset = bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
+            return new UTF8Encoding(false, true).GetString(bytes, offset, bytes.Length - offset);
+        }
+
+        public static string WriteParticipants(IReadOnlyList<WheelCandidate> entries, bool csv)
+        {
+            if (!csv)
+                return JsonUtility.ToJson(new ParticipantList
+                {
+                    entries = entries.Select(entry => new Participant
+                        { name = entry.Name, amount = entry.Weight, adviser = entry.Adviser }).ToArray()
+                }, true);
+
+            var output = new StringBuilder();
+            foreach (WheelCandidate entry in entries)
+                WriteRow(output, entry.Name, entry.Weight.ToString(CultureInfo.InvariantCulture));
+            return output.ToString();
+        }
+
+        public static List<WheelCandidate> ReadParticipants(string text, bool csv)
+        {
+            var entries = new List<WheelCandidate>();
+            if (csv)
+            {
+                var rows = ReadCsv(text);
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    CsvRow row = rows[i];
+                    if (i == 0 && IsParticipantHeader(row))
+                        continue;
+                    if (row.Fields.Count > 2)
+                        throw CsvError(row, "ожидаются название и необязательный вес.");
+                    string amount = row.Fields.Count == 2 ? row.Fields[1].Trim() : "";
+                    int weight = 1;
+                    if (amount.Length > 0 && !int.TryParse(amount, NumberStyles.Integer, CultureInfo.InvariantCulture, out weight))
+                        throw CsvError(row, "вес должен быть целым числом.");
+                    entries.Add(CreateParticipant(row.Fields[0], "", weight, $"Строка {row.Line}"));
+                }
+            }
+            else
+            {
+                string json = text.Trim().TrimStart('\ufeff').TrimStart();
+                if (json.StartsWith("[", StringComparison.Ordinal))
+                    json = "{\"entries\":" + json + "}";
+                ParticipantList list = JsonUtility.FromJson<ParticipantList>(json);
+                if (list?.entries == null)
+                    throw new FormatException("В JSON ожидается список участников с полями name и amount.");
+                for (int i = 0; i < list.entries.Length; i++)
+                {
+                    Participant item = list.entries[i];
+                    if (item == null)
+                        throw new FormatException($"Участник {i + 1} не заполнен.");
+                    entries.Add(CreateParticipant(item.name, item.adviser, item.amount, $"Участник {i + 1}"));
+                }
+            }
+            if (entries.Count is 0 or > 1000)
+                throw new FormatException("Список должен содержать от 1 до 1000 участников.");
+            return entries;
+        }
+
+        public static string WriteCatalog(AnimeData data, bool csv)
+        {
+            if (!csv)
+                return JsonUtility.ToJson(data, true);
+
+            var output = new StringBuilder();
+            WriteRow(output, CatalogColumns);
+            foreach (CatalogTitle title in data.Titles)
+                WriteRow(output, "title", title.Id, title.Name, "", title.Advisers, title.Status,
+                    title.Started, title.Finished, title.Frozen ? "true" : "false", "");
+            foreach (CatalogGroup group in data.Groups)
+            {
+                WriteRow(output, "group", group.Id, group.Name, "", "", "", "", "", "", "");
+                foreach (string id in group.TitleIds)
+                    WriteRow(output, "member", id, "", "", "", "", "", "", "", group.Id);
+            }
+            for (int i = 0; i < data.Packs.Count; i++)
+            {
+                TextPack pack = data.Packs[i];
+                string id = (i + 1).ToString(CultureInfo.InvariantCulture);
+                WriteRow(output, "pack", id, pack.Name, "", "", "", "", "", "", "");
+                foreach (WheelCandidate entry in pack.Entries)
+                    WriteRow(output, "entry", entry.Id, entry.Name, entry.Weight.ToString(CultureInfo.InvariantCulture),
+                        entry.Adviser, "", "", "", "", id);
+            }
+            return output.ToString();
+        }
+
+        public static AnimeData ReadCatalog(string text, bool csv, string defaultGroup = "Аниме")
+        {
+            if (!csv)
+            {
+                var data = JsonUtility.FromJson<AnimeData>(text.Trim().TrimStart('\ufeff'));
+                if (data?.Titles == null || data.Packs == null)
+                    throw new FormatException("Ожидается JSON копии каталога.");
+                data.Upgrade();
+                ValidateCatalog(data);
+                return data;
+            }
+
+            var rows = ReadCsv(text);
+            var catalog = new AnimeData();
+            if (rows.Count == 0 || !rows[0].Fields.SequenceEqual(CatalogColumns, StringComparer.OrdinalIgnoreCase))
+            {
+                foreach (WheelCandidate entry in ReadParticipants(text, true))
+                {
+                    var title = new CatalogTitle(entry.Name, entry.Adviser);
+                    catalog.Titles.Add(title);
+                    catalog.AddToGroup(title, defaultGroup);
+                }
+                return catalog;
+            }
+
+            var groups = new Dictionary<string, CatalogGroup>(StringComparer.Ordinal);
+            var packs = new Dictionary<string, TextPack>(StringComparer.Ordinal);
+            foreach (CsvRow row in rows.Skip(1))
+            {
+                if (row.Fields.Count != CatalogColumns.Length)
+                    throw CsvError(row, $"ожидается {CatalogColumns.Length} полей.");
+                var values = row.Fields;
+                string id = values[1];
+                switch (values[0])
+                {
+                    case "title":
+                        if (!bool.TryParse(values[8], out bool frozen))
+                            throw CsvError(row, "поле frozen должно быть true или false.");
+                        catalog.Titles.Add(new CatalogTitle(values[2], values[4], values[5])
+                        {
+                            Id = id, Started = values[6], Finished = values[7], Frozen = frozen
+                        });
+                        break;
+                    case "group":
+                        var group = new CatalogGroup { Id = id, Name = values[2] };
+                        if (!groups.TryAdd(id, group))
+                            throw CsvError(row, "идентификатор группы повторяется.");
+                        catalog.Groups.Add(group);
+                        break;
+                    case "member":
+                        if (!groups.TryGetValue(values[9], out CatalogGroup owner))
+                            throw CsvError(row, "группа участника отсутствует.");
+                        owner.TitleIds.Add(id);
+                        break;
+                    case "pack":
+                        var pack = new TextPack { Name = values[2] };
+                        if (!packs.TryAdd(id, pack))
+                            throw CsvError(row, "идентификатор пака повторяется.");
+                        catalog.Packs.Add(pack);
+                        break;
+                    case "entry":
+                        if (!packs.TryGetValue(values[9], out TextPack target) ||
+                            !int.TryParse(values[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int weight))
+                            throw CsvError(row, "проверьте пак и целочисленный вес.");
+                        var entry = CreateParticipant(values[2], values[4], weight, $"Строка {row.Line}");
+                        entry.Id = id;
+                        target.Entries.Add(entry);
+                        break;
+                    default:
+                        throw CsvError(row, "неизвестный тип записи.");
+                }
+            }
+            ValidateCatalog(catalog);
+            return catalog;
+        }
+
+        private static bool IsParticipantHeader(CsvRow row) => row.Fields.Count == 2 &&
+            row.Fields[0].Trim().Equals("name", StringComparison.OrdinalIgnoreCase) &&
+            row.Fields[1].Trim().Equals("amount", StringComparison.OrdinalIgnoreCase);
+
+        private static WheelCandidate CreateParticipant(string name, string adviser, int weight, string position)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new FormatException($"{position}: введите название.");
+            if (weight < 1 || weight > 1000)
+                throw new FormatException($"{position}: вес должен быть от 1 до 1000.");
+            return new WheelCandidate { Id = Guid.NewGuid().ToString("N"), Name = name.Trim(), Weight = weight, Adviser = adviser ?? "" };
+        }
+
+        internal static void ValidateCatalog(AnimeData data)
+        {
+            var ids = new HashSet<string>();
+            foreach (CatalogTitle title in data.Titles)
+            {
+                if (title == null || string.IsNullOrWhiteSpace(title.Id) || !ids.Add(title.Id) ||
+                    string.IsNullOrWhiteSpace(title.Name) || title.Advisers == null || !Statuses.Contains(title.Status) ||
+                    !ValidDate(title.Started, out DateTime start) || !ValidDate(title.Finished, out DateTime end) ||
+                    title.Started.Length > 0 && title.Finished.Length > 0 && end < start)
+                    throw new FormatException("В копии каталога есть тайтл с некорректными полями или повторяющимся ID.");
+            }
+            var names = new HashSet<string>();
+            ids = data.Titles.Select(title => title.Id).ToHashSet();
+            var groupIds = new HashSet<string>();
+            foreach (CatalogGroup group in data.Groups)
+            {
+                if (group == null || string.IsNullOrWhiteSpace(group.Name) || string.IsNullOrWhiteSpace(group.Id) ||
+                    !groupIds.Add(group.Id) || !names.Add(AnimeData.NameKey(group.Name)) || group.TitleIds == null ||
+                    group.TitleIds.Any(id => !ids.Contains(id)) || group.TitleIds.Distinct().Count() != group.TitleIds.Count)
+                    throw new FormatException("В копии каталога есть некорректная группа или ссылка на тайтл.");
+            }
+            foreach (TextPack pack in data.Packs)
+            {
+                if (pack == null || string.IsNullOrWhiteSpace(pack.Name) || !names.Add(AnimeData.NameKey(pack.Name)) ||
+                    pack.Entries == null || pack.Entries.Count is 0 or > 1000 || pack.Entries.Any(entry => entry == null ||
+                        string.IsNullOrWhiteSpace(entry.Id) || string.IsNullOrWhiteSpace(entry.Name) || entry.Weight < 1 || entry.Weight > 1000) ||
+                    pack.Entries.Select(entry => entry.Id).Distinct().Count() != pack.Entries.Count)
+                    throw new FormatException("В копии каталога есть некорректный пак.");
+            }
+        }
+
+        private static bool ValidDate(string text, out DateTime date)
+        {
+            date = default;
+            return text != null && (text.Length == 0 || DateTime.TryParseExact(text, "yyyy-MM-dd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out date));
+        }
+
+        private static List<CsvRow> ReadCsv(string text)
+        {
+            text = text.TrimStart('\ufeff');
+            char separator = Separator(text);
+            var rows = new List<CsvRow>();
+            var row = new CsvRow { Line = 1 };
+            var field = new StringBuilder();
+            int line = 1;
+            bool quoted = false;
+            bool quoteClosed = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char character = text[i];
+                if (quoted)
+                {
+                    if (character == '"' && i + 1 < text.Length && text[i + 1] == '"')
+                    {
+                        field.Append('"');
+                        i++;
+                    }
+                    else if (character == '"')
+                    {
+                        quoted = false;
+                        quoteClosed = true;
+                    }
+                    else
+                    {
+                        field.Append(character);
+                        if (character == '\n' || character == '\r' && (i + 1 == text.Length || text[i + 1] != '\n'))
+                            line++;
+                    }
+                }
+                else if (character == separator || character == '\r' || character == '\n')
+                {
+                    row.Fields.Add(field.ToString());
+                    field.Clear();
+                    quoteClosed = false;
+                    if (character != separator)
+                    {
+                        if (character == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
+                            i++;
+                        AddRow();
+                        row = new CsvRow { Line = ++line };
+                    }
+                }
+                else if (character == '"' && field.Length == 0 && !quoteClosed)
+                    quoted = true;
+                else if (quoteClosed && (character == ' ' || character == '\t'))
+                    continue;
+                else if (character == '"' || quoteClosed)
+                    throw CsvError(row, "проверьте кавычки.");
+                else
+                    field.Append(character);
+            }
+            if (quoted)
+                throw CsvError(row, "пропущена закрывающая кавычка.");
+            row.Fields.Add(field.ToString());
+            AddRow();
+            return rows;
+
+            void AddRow()
+            {
+                if (row.Fields.Count > 1 || !string.IsNullOrWhiteSpace(row.Fields[0]))
+                    rows.Add(row);
+            }
+        }
+
+        private static char Separator(string text)
+        {
+            int commas = 0, semicolons = 0;
+            bool quoted = false;
+            foreach (char character in text.TrimStart())
+            {
+                if (character == '"')
+                    quoted = !quoted;
+                else if (!quoted)
+                {
+                    if (character == ',')
+                        commas++;
+                    else if (character == ';')
+                        semicolons++;
+                    else if ((character == '\n' || character == '\r') && (commas > 0 || semicolons > 0))
+                        break;
+                }
+            }
+            return semicolons > commas ? ';' : ',';
+        }
+
+        private static FormatException CsvError(CsvRow row, string message) => new($"Строка {row.Line}: {message}");
+
+        private static void WriteRow(StringBuilder output, params string[] fields)
+        {
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (i > 0)
+                    output.Append(',');
+                string value = fields[i] ?? "";
+                if (value.IndexOfAny(new[] { ',', ';', '"', '\r', '\n' }) >= 0)
+                    output.Append('"').Append(value.Replace("\"", "\"\"")).Append('"');
+                else
+                    output.Append(value);
+            }
+            output.Append("\r\n");
+        }
+    }
+}

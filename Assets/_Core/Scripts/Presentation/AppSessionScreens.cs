@@ -1,0 +1,959 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using AnimeWheel.Domain;
+using AnimeWheel.Infrastructure;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace AnimeWheel.Presentation
+{
+    internal sealed partial class AnimeWheelUi
+    {
+        private const string NormalMode = "Обычное";
+        private const string EliminationMode = "На выбывание";
+        private const string TournamentMode = "Батл рояль";
+        private const string OwnPack = "Свой список";
+        private static readonly string[] Modes = { NormalMode, EliminationMode, TournamentMode };
+
+        private string draft;
+        private string sessionPack = OwnPack;
+        private string sessionMode = NormalMode;
+        private int groupSize = 4;
+        private string minimumSeconds = "8";
+        private string maximumSeconds = "8";
+        private bool customDuration;
+        private bool includeWatched;
+        private bool animeDraft;
+        private bool useWeights;
+        private bool startAutomatic;
+        private readonly Dictionary<string, int> weights = new();
+        private string displayedSessionId;
+        private int wheelTab;
+        private bool wheelPanelOpen;
+        private string wheelSearch = "";
+        private float rotation;
+        private WheelGraphic wheelGraphic;
+        private IVisualElementScheduledItem spinning;
+        private IVisualElementScheduledItem autoSpin;
+        private WheelOption[] landedOptions;
+        private bool automatic;
+        private bool showEliminated;
+#if !UNITY_EDITOR
+        private bool? priorFullscreen;
+#endif
+
+        private string Draft
+        {
+            get => draft ?? (showSamples ? "Мисо\nСёю\nТонкоцу" : "");
+            set
+            {
+                if (Draft != value)
+                    importedDraft = null;
+                draft = value;
+            }
+        }
+        private WheelSession ActiveSession => database.Data.Sessions.LastOrDefault(session => session.Active);
+        private WheelSession CurrentSession => database.Data.Sessions.Find(session => session.Id == displayedSessionId)
+            ?? ActiveSession ?? database.Data.Sessions.LastOrDefault();
+
+        private static string ModeName(WheelMode mode) => Modes[(int)mode];
+        private static string DurationName((int min, int max) range) =>
+            range.min == range.max ? $"{range.min} с" : $"{range.min}–{range.max} с";
+
+        private void BuildHome(VisualElement content)
+        {
+            if (database.LoadError != null)
+                content.Add(Text($"Ошибка чтения базы. {database.LoadError}", "notice", "error-text", "error-edge"));
+            WheelSession activeSession = ActiveSession;
+            if (activeSession != null)
+            {
+                var active = Card("home-active");
+                var description = Element();
+                description.Add(Text("Незавершённая сессия", "section-title"));
+                description.Add(Text($"{activeSession.Pack} · {ModeName(activeSession.Mode)}"));
+                description.Add(Text($"{activeSession.Remaining} участников"));
+                active.Add(description);
+                var resume = Button("Продолжить", () => ResumeWheel(activeSession), "primary");
+                resume.AddToClassList("prominent");
+                active.Add(resume);
+                content.Add(active);
+            }
+
+            var cards = Element("home-actions");
+            var session = Card("home-session-card");
+            session.Add(Text("Новая сессия", "section-title"));
+            session.Add(Text("Запустить турнир с выбором из пака", "muted", "only-desktop"));
+            Button configure = Button("Настроить", () => Navigate(Screen.Session), compact ? "gold" : "primary");
+            configure.AddToClassList("bottom");
+            configure.AddToClassList("prominent");
+            session.Add(configure);
+            cards.Add(session);
+
+            var quick = Card();
+            quick.Add(Text("Быстрая крутка", "section-title"));
+            quick.Add(Text("Выбрать вариант из своего списка", "muted", "only-desktop"));
+            var list = Field(Draft, true);
+            list.textEdition.placeholder = "Вариант с каждой строки";
+            list.RegisterValueChangedCallback(evt => Draft = evt.newValue);
+            quick.Add(list);
+            var error = Text("Добавьте хотя бы один вариант.", "error-text", "small", "hidden");
+            var spin = Button("Крутить", () =>
+            {
+                var entries = DraftCandidates(false);
+                if (entries.Count is 0 or > 1000)
+                {
+                    error.text = "Введите от 1 до 1000 вариантов.";
+                    error.RemoveFromClassList("hidden");
+                    return;
+                }
+                BeginSession(entries, OwnPack, WheelMode.Ordinary, 4, 0, 0, false);
+            }, "primary");
+            spin.AddToClassList("prominent");
+            quick.Add(spin);
+            quick.Add(Actions(Button("Импорт TXT", () => OpenImport(text =>
+            {
+                Draft = text;
+                RenderPage();
+            }), "flat", "upload"), Button("JSON / CSV", () => OpenWheelTransfer(false), "flat", "download"),
+                Button("Сохранить пак", SaveDraftPack, "flat")));
+            quick.Add(error);
+            cards.Add(quick);
+            content.Add(cards);
+
+            var tail = Element("home-tail");
+            var packs = Element("home-packs");
+            packs.Add(Text("Мои паки", "section-title"));
+            var packList = Element("pack-list", "wrap");
+            foreach (string pack in PackNames().Where(name => name != OwnPack))
+            {
+                int count = database.Data.Packs.Find(item => LibraryKey(item.Name) == LibraryKey(pack))?.Entries.Count
+                    ?? GroupMembers(pack).Count();
+                if (count > 0)
+                    packList.Add(PackCard(pack, $"{count} вариантов"));
+            }
+            if (packList.childCount > 0)
+                packs.Add(packList);
+            else
+                packs.Add(Text("Сохранённые паки появятся здесь.", "muted"));
+            tail.Add(packs);
+            WheelSession latest = database.Data.Sessions.LastOrDefault(item => item.Winner >= 0);
+            if (latest != null)
+            {
+                var winner = Card("home-winner");
+                winner.Add(Text("Последний победитель", "strong"));
+                winner.Add(Text(latest.Candidates[latest.Winner].Name, "section-title"));
+                winner.Add(Button("Открыть в истории", () => OpenSessionHistory(latest), "gold"));
+                tail.Add(winner);
+            }
+            content.Add(tail);
+        }
+
+        private VisualElement PackCard(string pack, string count)
+        {
+            var card = Card("pack-card");
+            card.Add(Text($"{pack} · {count}", "strong"));
+            card.Add(Button("Выбрать", () =>
+            {
+                PrepareSession(pack, NormalMode);
+                Navigate(Screen.Session);
+            }, "gold"));
+            return card;
+        }
+
+        private void PrepareSession(string pack, string mode)
+        {
+            sessionPack = PackNames().FirstOrDefault(name => LibraryKey(name) == LibraryKey(pack)) ?? OwnPack;
+            sessionMode = Modes.Contains(mode) ? mode : NormalMode;
+            weights.Clear();
+            useWeights = HasImportedWeights(sessionPack);
+        }
+
+        private void RepeatSession(WheelSession session)
+        {
+            CatalogGroup source = database.Data.Groups.Find(group => group.Id == session.SourceGroupId);
+            PrepareSession(source?.Name ?? session.Pack, ModeName(session.Mode));
+            groupSize = session.GroupSize;
+            customDuration = session.MinimumSeconds > 0;
+            minimumSeconds = customDuration ? session.MinimumSeconds.ToString() : "8";
+            maximumSeconds = customDuration ? session.MaximumSeconds.ToString() : "8";
+            includeWatched = session.IncludeWatched;
+            animeDraft = session.AnimeSource;
+            startAutomatic = session.Automatic;
+            useExternalRandom = session.ExternalRequested;
+            spinTimings = session.Timings?.Copy() ?? new SpinTimings();
+            if (sessionPack == OwnPack)
+                LoadDraft(session.Candidates);
+            useWeights = session.Candidates.Any(item => item.Weight != 1);
+            foreach (WheelCandidate candidate in session.Candidates)
+                weights[candidate.Id] = candidate.Weight;
+        }
+
+        private string[] PackNames() => new[] { OwnPack }
+            .Concat(database.Data.Groups.Select(group => group.Name))
+            .Concat(showSamples ? new[] { "Аниме" } : Array.Empty<string>())
+            .Concat(database.Data.Packs.Select(pack => pack.Name))
+            .GroupBy(LibraryKey).Select(group => group.First()).ToArray();
+
+        private IEnumerable<CatalogTitle> GroupMembers(string name)
+        {
+            CatalogGroup group = database.Data.FindGroup(name);
+            if (group == null)
+                return showSamples && name == "Аниме" ? VisibleCatalog().Where(title => TitleInGroup(title, name))
+                    : Enumerable.Empty<CatalogTitle>();
+            var titles = catalogTitles.ToDictionary(title => title.Id);
+            return group.TitleIds.Where(titles.ContainsKey).Select(id => titles[id]);
+        }
+
+        private TextPack FindTextPack(string name) =>
+            database.Data.Packs.Find(pack => LibraryKey(pack.Name) == LibraryKey(name));
+
+        private bool HasImportedWeights(string name) =>
+            (name == OwnPack ? importedDraft : FindTextPack(name)?.Entries)?.Any(item => item.Weight != 1) == true;
+
+        private void BuildSession(VisualElement content)
+        {
+            Header(content, "Новая сессия", Button("Пресеты", OpenPresets, "gold", "settings"));
+            var layout = Element("split");
+            var primary = Element("split-main");
+            var setup = Card();
+            string[] packs = PackNames();
+            if (!packs.Contains(sessionPack))
+                sessionPack = OwnPack;
+            setup.Add(Text("Источник участников", "section-title"));
+            setup.Add(FieldLine("Пак", Dropdown(sessionPack, packs, value =>
+            {
+                sessionPack = value;
+                weights.Clear();
+                useWeights = HasImportedWeights(value);
+                RenderPage();
+            })));
+            bool own = sessionPack == OwnPack;
+            bool anime = own ? animeDraft : database.Data.Packs.All(pack => LibraryKey(pack.Name) != LibraryKey(sessionPack));
+            setup.Add(Actions(Button("JSON / CSV", () => OpenWheelTransfer(true), "gold", "download")));
+            TextField input = null;
+            if (own)
+            {
+                input = Field(Draft, true);
+                input.textEdition.placeholder = "Один вариант на строку";
+                setup.Add(input);
+                setup.Add(Actions(Button("Импорт TXT", () => OpenImport(text =>
+                {
+                    Draft = text;
+                    RenderPage();
+                }), "", "upload"), Button("Сохранить пак", SaveDraftPack, "gold")));
+                var asAnime = new Toggle("Сопоставить со списком аниме") { value = animeDraft };
+                asAnime.RegisterValueChangedCallback(evt => { animeDraft = evt.newValue; RenderPage(); });
+                setup.Add(asAnime);
+            }
+            if (anime)
+            {
+                var watched = new Toggle("Включить просмотренные") { value = includeWatched };
+                watched.RegisterValueChangedCallback(evt => { includeWatched = evt.newValue; RenderPage(); });
+                setup.Add(watched);
+            }
+            primary.Add(setup);
+
+            var rules = Card();
+            rules.Add(Text("Режим крутки", "section-title"));
+            rules.Add(Tabs(Modes, Array.IndexOf(Modes, sessionMode), index =>
+            {
+                sessionMode = Modes[index];
+                RenderPage();
+            }));
+            var duration = new Toggle("Своя длительность") { value = customDuration };
+            duration.RegisterValueChangedCallback(evt => { customDuration = evt.newValue; RenderPage(); });
+            rules.Add(duration);
+            if (customDuration)
+            {
+                var min = Field(minimumSeconds);
+                var max = Field(maximumSeconds);
+                min.RegisterValueChangedCallback(evt => minimumSeconds = evt.newValue);
+                max.RegisterValueChangedCallback(evt => maximumSeconds = evt.newValue);
+                rules.Add(FieldLine("От, секунд", min));
+                rules.Add(FieldLine("До, секунд", max));
+            }
+            if (sessionMode == TournamentMode)
+                rules.Add(FieldLine("Размер группы", Dropdown(groupSize.ToString(),
+                    Enumerable.Range(2, 15).Select(value => value.ToString()).ToArray(), value =>
+                    {
+                        groupSize = int.Parse(value);
+                        RenderPage();
+                    })));
+            if (!customDuration && sessionMode != NormalMode)
+                rules.Add(Button("Настроить тайминги", () => OpenTimingEditor(sessionMode == TournamentMode), "gold"));
+            var auto = new Toggle("Автопрокрутка") { value = startAutomatic };
+            auto.RegisterValueChangedCallback(evt => startAutomatic = evt.newValue);
+            rules.Add(auto);
+            var weighted = new Toggle("Учитывать веса") { value = useWeights };
+            weighted.RegisterValueChangedCallback(evt => { useWeights = evt.newValue; RenderPage(); });
+            rules.Add(weighted);
+            primary.Add(rules);
+            layout.Add(primary);
+
+            var overview = Card("split-side");
+            overview.Add(Text("Предпросмотр", "section-title"));
+            var total = Text("", "strong");
+            var previewNames = Text("", "muted");
+            var estimate = Text("", "small", "muted");
+            overview.Add(total);
+            overview.Add(previewNames);
+            overview.Add(estimate);
+            var weightRows = Element();
+            overview.Add(weightRows);
+            overview.Add(Rule());
+            var external = new Toggle("Использовать RANDOM.ORG") { value = useExternalRandom };
+            external.RegisterValueChangedCallback(evt => useExternalRandom = evt.newValue);
+            overview.Add(external);
+            AddRandomStatus(overview);
+            var error = Text("", "error-text", "small", "hidden");
+            Button start = Button("Запустить", () =>
+            {
+                var entries = EligibleEntries(out _, out _, out _);
+                WheelMode mode = (WheelMode)Array.IndexOf(Modes, sessionMode);
+                if (entries.Count < (mode == WheelMode.Ordinary ? 1 : 2) || entries.Count > 1000)
+                    error.text = "Проверьте число допущенных участников. Максимум 1000.";
+                else if (!ReadDuration(out int min, out int max))
+                    error.text = "Введите диапазон от 1 до 300 секунд.";
+                else if (entries.Any(item => item.Weight < 1 || item.Weight > 1000))
+                    error.text = "Вес должен быть целым числом от 1 до 1000.";
+                else
+                {
+                    BeginSession(entries, sessionPack, mode, groupSize, min, max, startAutomatic);
+                    return;
+                }
+                error.RemoveFromClassList("hidden");
+            }, "primary", "play");
+            start.AddToClassList("prominent");
+            overview.Add(Actions(start));
+            overview.Add(error);
+            layout.Add(overview);
+            content.Add(layout);
+
+            input?.RegisterValueChangedCallback(evt => { Draft = evt.newValue; RefreshPreview(); });
+            foreach (TextField field in rules.Query<TextField>().ToList())
+                field.RegisterValueChangedCallback(_ => RefreshPreview());
+            RefreshPreview();
+
+            void RefreshPreview()
+            {
+                var entries = EligibleEntries(out int all, out int frozen, out int watched);
+                total.text = $"Допущено {entries.Count} из {all}";
+                previewNames.text = anime
+                    ? $"Заморожено: {frozen} · Просмотрено: {watched}"
+                    : string.Join("\n", entries.Take(5).Select(item => item.Name));
+                if (entries.Count <= 1000 && ReadDuration(out int min, out int max))
+                {
+                    var projection = WheelSession.Estimate((WheelMode)Array.IndexOf(Modes, sessionMode), entries.Count,
+                        groupSize, min, max, spinTimings);
+                    estimate.text = $"Круток: {projection.steps} · В среднем {(projection.min + projection.max) / 2.0:0.#} с · {DurationName((projection.min, projection.max))}";
+                }
+                else
+                    estimate.text = "";
+                if (useWeights)
+                    BuildWeightRows(weightRows, entries);
+            }
+        }
+
+        private void BuildWeightRows(VisualElement target, List<WheelCandidate> entries)
+        {
+            target.Clear();
+            var list = new ListView
+            {
+                fixedItemHeight = 43, selectionType = SelectionType.None, itemsSource = entries,
+                makeItem = () =>
+                {
+                    var field = Field();
+                    field.isDelayed = true;
+                    field.RegisterValueChangedCallback(evt =>
+                    {
+                        if (field.userData is string id)
+                            weights[id] = int.TryParse(evt.newValue, out int weight) ? weight : 0;
+                    });
+                    var row = FieldLine("", field);
+                    themes.Apply(row);
+                    return row;
+                },
+                bindItem = (row, index) =>
+                {
+                    WheelCandidate candidate = entries[index];
+                    ((Label)row[0]).text = candidate.Name;
+                    var field = (TextField)row[1];
+                    field.userData = candidate.Id;
+                    field.SetValueWithoutNotify(candidate.Weight.ToString());
+                }
+            };
+            list.style.height = Mathf.Clamp(entries.Count * 43, 43, 280);
+            target.Add(list);
+            themes.Apply(target);
+        }
+
+        private bool ReadDuration(out int min, out int max)
+        {
+            min = max = 0;
+            return !customDuration || (int.TryParse(minimumSeconds, out min) && int.TryParse(maximumSeconds, out max) &&
+                min >= 1 && max >= min && max <= 300);
+        }
+
+        private List<WheelCandidate> DraftCandidates(bool anime)
+        {
+            var known = anime ? VisibleCatalog().ToDictionary(title => LibraryKey(title.Name)) : null;
+            var result = new List<WheelCandidate>();
+            var seen = new HashSet<string>();
+            IEnumerable<WheelCandidate> source = importedDraft ?? ReadDraftLines();
+            foreach (WheelCandidate item in source)
+            {
+                string key = LibraryKey(item.Name);
+                if (anime && !seen.Add(key))
+                    continue;
+                WheelCandidate entry = known != null && known.TryGetValue(key, out CatalogTitle title)
+                    ? Candidate(title)
+                    : new WheelCandidate { Id = item.Id, Name = item.Name, Adviser = item.Adviser };
+                entry.Weight = item.Weight;
+                result.Add(entry);
+            }
+            return result;
+        }
+
+        private IEnumerable<WheelCandidate> ReadDraftLines()
+        {
+            int index = 0;
+            foreach (string raw in Draft.TrimStart('\ufeff').Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0)
+                    continue;
+                int delimiter = line.IndexOf(" # ", StringComparison.Ordinal);
+                string name = delimiter < 0 ? line : line[..delimiter].Trim();
+                string adviser = delimiter < 0 ? "" : line[(delimiter + 3)..].Trim();
+                if (name.Length > 0)
+                    yield return new WheelCandidate { Id = $"draft:{index++}:{LibraryKey(name)}", Name = name, Adviser = adviser };
+            }
+        }
+
+        private static WheelCandidate Candidate(CatalogTitle title) =>
+            new() { Id = title.Id, Name = title.Name, Adviser = title.Advisers };
+
+        private List<WheelCandidate> EligibleEntries(out int all, out int frozen, out int watched)
+        {
+            var titles = VisibleCatalog().ToDictionary(title => title.Id);
+            TextPack pack = FindTextPack(sessionPack);
+            List<WheelCandidate> entries = sessionPack == OwnPack ? DraftCandidates(animeDraft)
+                : pack != null ? pack.Entries.Select(item => new WheelCandidate
+                    { Id = item.Id, Name = item.Name, Adviser = item.Adviser, Weight = item.Weight }).ToList()
+                : GroupMembers(sessionPack).Select(Candidate).ToList();
+            all = entries.Count;
+            bool anime = sessionPack == OwnPack ? animeDraft : pack == null;
+            frozen = anime ? entries.RemoveAll(item => titles.TryGetValue(item.Id, out CatalogTitle title) && title.Frozen) : 0;
+            watched = !anime || includeWatched ? 0 : entries.RemoveAll(item =>
+                titles.TryGetValue(item.Id, out CatalogTitle title) && title.Status == WatchStatuses[2]);
+            foreach (WheelCandidate entry in entries)
+            {
+                if (!useWeights)
+                    entry.Weight = 1;
+                else if (weights.TryGetValue(entry.Id, out int weight))
+                    entry.Weight = weight;
+            }
+            return entries;
+        }
+
+        private void SaveDraftPack()
+        {
+            bool anime = currentScreen == Screen.Session && animeDraft;
+            var entries = DraftCandidates(anime);
+            var dialog = Dialog("Сохранить пак");
+            var name = Field();
+            dialog.Add(FieldLine("Название", name));
+            var error = Text("", "error-text");
+            dialog.Add(error);
+            dialog.Add(Button("Сохранить", () =>
+            {
+                string title = name.value.Trim();
+                if (title.Length == 0 || title.Contains(",") ||
+                    PackNames().Any(item => LibraryKey(item) == LibraryKey(title)) || ReservedGroupName(title))
+                {
+                    error.text = "Введите свободное название без запятой.";
+                    return;
+                }
+                if (entries.Count is 0 or > 1000)
+                {
+                    error.text = "В паке должно быть от 1 до 1000 вариантов.";
+                    return;
+                }
+                if (anime && entries.Any(item => !VisibleCatalog().Any(entry => entry.Id == item.Id)))
+                {
+                    error.text = "Сначала добавьте неизвестные тайтлы в базу.";
+                    return;
+                }
+                if (!ChangeData(() =>
+                {
+                    if (anime)
+                    {
+                        foreach (WheelCandidate candidate in entries)
+                        {
+                            CatalogTitle entry = VisibleCatalog().First(item => item.Id == candidate.Id);
+                            StoreTitle(entry);
+                            database.Data.AddToGroup(entry, title);
+                        }
+                    }
+                    else
+                    {
+                        foreach (WheelCandidate entry in entries)
+                            entry.Id = Guid.NewGuid().ToString("N");
+                        database.Data.Packs.Add(new TextPack { Name = title, Entries = entries });
+                    }
+                }))
+                    return;
+                sessionPack = title;
+                useWeights = HasImportedWeights(title);
+                CloseOverlay();
+                RenderPage();
+            }, "primary"));
+            themes.Apply(dialog);
+        }
+
+        private void BeginSession(List<WheelCandidate> entries, string pack, WheelMode mode, int size, int min, int max, bool auto)
+        {
+            if (randomBusy)
+                return;
+            WheelSession next = WheelSession.Create(entries, pack, mode, size, min, max, spinTimings, true);
+            next.SourceGroupId = database.Data.FindGroup(pack)?.Id;
+            next.Automatic = auto;
+            if (currentScreen == Screen.Session)
+            {
+                next.AnimeSource = pack == OwnPack ? animeDraft
+                    : database.Data.Packs.All(item => LibraryKey(item.Name) != LibraryKey(pack));
+                next.IncludeWatched = includeWatched;
+                next.ExternalRequested = useExternalRandom;
+            }
+            try
+            {
+                next.ManifestHash = WheelAudit.ManifestHash(next);
+            }
+            catch (ArgumentException)
+            {
+                Notify("Ошибка запуска", "В названии участника есть недопустимый символ.");
+                return;
+            }
+
+            if (ActiveSession == null)
+                AskRandomSource(next);
+            else
+            {
+                VisualElement dialog = Dialog("Завершить текущую сессию?");
+                dialog.Add(Text("Сессия сохранится в истории."));
+                dialog.Add(Actions(Button("Отмена", CloseOverlay), Button("Начать новую", () => AskRandomSource(next), "primary")));
+            }
+        }
+
+        private void OpenWheel(WheelSession session)
+        {
+            spinning?.Pause();
+            autoSpin?.Pause();
+            spinning = autoSpin = null;
+            displayedSessionId = session.Id;
+            landedOptions = null;
+            automatic = false;
+            wheelSearch = "";
+            wheelTab = 0;
+            wheelPanelOpen = false;
+            showEliminated = false;
+            rotation = 0f;
+            Navigate(Screen.Wheel);
+        }
+
+        private void ResumeWheel(WheelSession session)
+        {
+            OpenWheel(session);
+            if (session.Pending != null && spinning == null)
+                FinishSpin();
+        }
+
+        private void BuildWheel(VisualElement content)
+        {
+            content.AddToClassList("wheel-page");
+            WheelSession session = CurrentSession;
+            if (session == null)
+            {
+                Header(content, "Колесо");
+                content.Add(Button("Новая сессия", () => Navigate(Screen.Session), "primary"));
+                return;
+            }
+
+            var source = Text(RandomSourceLabel(session), "chip", "gold-text", "gold-edge");
+            var expand = Button(streamView ? "Выйти" : "Во весь экран", ToggleStream, "flat", "fullscreen");
+            string header = $"{session.Pack} · {ModeName(session.Mode)}";
+            Header(content, header, source, expand);
+            if (!string.IsNullOrEmpty(session.RandomFailure))
+                content.Add(Text(session.RandomFailure, "notice", "gold-text", "gold-edge"));
+
+            bool elimination = session.Mode == WheelMode.Elimination;
+            bool bracket = session.Mode == WheelMode.Tournament;
+            var options = session.Options();
+            WheelStep last = session.Journal.LastOrDefault(step => step.Seconds > 0);
+            if (landedOptions == null && session.Pending == null && last != null && !randomBusy)
+            {
+                landedOptions = WheelAudit.LastLandedOptions(session);
+                if (landedOptions != null)
+                    rotation = SectorAngle(landedOptions, last.Choice);
+            }
+            var sectors = landedOptions ?? options;
+            var layout = Element("wheel-body");
+            var main = Element("wheel-main");
+            if (streamView)
+            {
+                string round = bracket && session.NextMatch < session.Matches.Count
+                    ? $" · {RoundTitle(session.Matches[session.NextMatch])}" : "";
+                main.Add(Text(session.Active ? $"Осталось {session.Remaining} из {session.Candidates.Count}{round}"
+                    : session.Interrupted ? "Сессия прервана" : "Сессия завершена", "gold-text", "strong"));
+            }
+            bool showEliminationLanding = elimination && landedOptions != null && last != null;
+            string title = session.Winner >= 0 && !showEliminationLanding ? session.Candidates[session.Winner].Name
+                : last != null ? session.Candidates[last.Choice].Name
+                : options.Count > 0 ? "Крутка готова" : "Сессия прервана";
+            main.Add(Text(title, "wheel-result"));
+            string caption = session.Winner >= 0 && !showEliminationLanding ? "Победитель"
+                : session.Interrupted ? "Сессия прервана"
+                : randomBusy ? "Ожидаем случайные числа"
+                : session.Pending != null ? "Колесо вращается"
+                : last != null ? StepAction(session, last)
+                : elimination ? "Выпавший тайтл выбывает"
+                : bracket ? "Выпавший тайтл проходит дальше" : "Выпавший вариант побеждает";
+            main.Add(Text(caption, "wheel-caption", "center-text"));
+            var graphic = new WheelGraphic(themes, sectors.Select(item => session.Candidates[item.Index].Name).ToArray(),
+                WheelSize(), elimination, sectors.Select(item => item.Units).ToArray());
+            wheelGraphic = graphic;
+            graphic.SetAngle(rotation);
+            main.Add(graphic);
+
+            Button spin = Button("Крутить", StartSpin, "primary");
+            spin.AddToClassList("spin");
+            spin.AddToClassList("prominent");
+            spin.SetEnabled(WheelCanSpin());
+            Button skip = Button("Пропустить", FinishSpin);
+            skip.SetEnabled(session.Pending != null);
+            skip.EnableInClassList("only-desktop", session.Pending == null);
+            Button pause = Button(automatic ? "Пауза" : "Авто", () =>
+            {
+                automatic = !automatic;
+                autoSpin?.Pause();
+                if (automatic && session.Pending == null)
+                    ScheduleNextSpin();
+                RenderPage();
+            });
+            if (session.Active)
+                main.Add(Actions(spin, skip, pause));
+            if (randomBusy && randomRequest != null)
+                main.Add(Button("Продолжить локально", randomRequest.Cancel, "gold"));
+            Label duration = Text(session.Active ? $"Длительность {DurationName(session.Duration())}" : "", "muted", "small");
+            duration.AddToClassList("only-desktop");
+            main.Add(duration);
+            if (bracket && !streamView)
+                main.Add(Actions(Button("Открыть сетку", () => OpenBracket(Screen.Wheel), "gold", "grid")));
+            var mobileActions = Actions(
+                Button("Участники", () => SelectWheelTab(0, true), "", "people"),
+                Button("Журнал", () => SelectWheelTab(2, true), "", "journal"));
+            mobileActions.AddToClassList("wheel-quick-actions");
+            if (!streamView)
+                main.Add(mobileActions);
+            if (session.Active && !streamView && !randomBusy)
+                main.Add(Button("Завершить сессию", () => InterruptSession(session), "flat"));
+            if (session.Winner >= 0)
+            {
+                var result = Card("wheel-winner", "gold-edge");
+                WheelCandidate winner = session.Candidates[session.Winner];
+                result.Add(Text(winner.Name, "section-title"));
+                if (!string.IsNullOrWhiteSpace(winner.Adviser))
+                    result.Add(Text($"Советчик · {winner.Adviser}", "gold-text"));
+                result.Add(Actions(Button("Открыть в истории", () => OpenSessionHistory(session), "gold"),
+                    Button("Повторить настройки", () =>
+                    {
+                        RepeatSession(session);
+                        Navigate(Screen.Session);
+                    }, "primary")));
+                CatalogTitle titleEntry = catalogTitles.Find(item => item.Id == winner.Id);
+                if (titleEntry != null)
+                    result.Add(Button("Начать смотреть", () => StartLibraryWinner(titleEntry), "", "play"));
+                main.Add(result);
+            }
+            layout.Add(main);
+            if (!streamView && (!compact || wheelPanelOpen))
+                layout.Add(BuildWheelSide(session, options, bracket, elimination));
+            content.Add(layout);
+        }
+
+        private static string StepAction(WheelSession session, WheelStep step) => step.Seconds == 0
+            ? "Автопроход" : session.Mode == WheelMode.Elimination ? "Выбывает"
+            : session.Mode == WheelMode.Tournament && step.Choice != session.Winner ? "Проходит дальше" : "Побеждает";
+
+        private static string StepDescription(WheelSession session, WheelStep step) =>
+            $"{(step.Match >= 0 ? $"Матч {step.Match + 1} · " : "")}{StepAction(session, step)} · {session.Candidates[step.Choice].Name}" +
+            (step.Words.Count == 0 ? "" : step.ExternalOffset >= 0 ? " · RANDOM.ORG" : " · Локальные числа");
+
+        private VisualElement BuildWheelSide(WheelSession session, IReadOnlyList<WheelOption> options, bool bracket, bool elimination)
+        {
+            var side = Card("wheel-side");
+            side.Add(Tabs(new[] { "Участники", bracket ? "Сетка" : "Прогресс", "Журнал" }, wheelTab,
+                index =>
+                {
+                    if (index == 1 && bracket)
+                        OpenBracket(Screen.Wheel);
+                    else
+                        SelectWheelTab(index);
+                }));
+            if (wheelTab != 0)
+            {
+                side.Add(Text(wheelTab == 1 ? $"{session.Remaining} из {session.Candidates.Count} осталось" : "Результаты круток", "section-title"));
+                if (wheelTab == 1 && elimination)
+                {
+                    var toggle = new Toggle("Показать выбывших") { value = showEliminated };
+                    var progressRows = Element();
+                    side.Add(toggle);
+                    side.Add(Search("Поиск по тайтлу", wheelSearch, query => { wheelSearch = query; RefreshProgress(); }));
+                    side.Add(progressRows);
+                    toggle.RegisterValueChangedCallback(evt => { showEliminated = evt.newValue; RefreshProgress(); });
+                    RefreshProgress();
+                    return side;
+
+                    void RefreshProgress()
+                    {
+                        progressRows.Clear();
+                        IEnumerable<int> indices = Enumerable.Range(0, session.Candidates.Count)
+                            .Where(index => session.LiveWeights[index] > 0);
+                        if (showEliminated)
+                            indices = indices.Concat(session.Journal.Select(step => step.Choice));
+                        foreach (int index in indices)
+                        {
+                            WheelCandidate candidate = session.Candidates[index];
+                            if (LibraryMatches(candidate.Name, wheelSearch))
+                                progressRows.Add(TableRow(candidate.Name, session.LiveWeights[index] > 0 ? "Участвует" : "Выбыл · 0%"));
+                        }
+                        themes.Apply(progressRows);
+                    }
+                }
+                foreach (WheelStep step in session.Journal)
+                    side.Add(Text(StepDescription(session, step), "notice", "edge"));
+                if (session.Journal.Count == 0)
+                    side.Add(Text("Результаты появятся после первой крутки.", "muted"));
+                return side;
+            }
+
+            bool twoChances = bracket || elimination;
+            var results = Element("table", "edge");
+            var header = elimination ? TableRow("Тайтл", "Выбыть сейчас", "Победить")
+                : bracket ? TableRow("Тайтл", "Матч", "Чемпионство") : TableRow("Тайтл", "Победить");
+            header.AddToClassList("table-head");
+            header.AddToClassList("raised");
+            List<WheelOption> visible = new();
+            var list = new ListView
+            {
+                fixedItemHeight = 37,
+                selectionType = SelectionType.None,
+                makeItem = () =>
+                {
+                    VisualElement row = twoChances ? TableRow("", "", "") : TableRow("", "");
+                    for (int i = 1; i < row.childCount; i++)
+                        row[i].AddToClassList("probability");
+                    themes.Apply(row);
+                    return row;
+                },
+                bindItem = (row, index) =>
+                {
+                    WheelOption option = visible[index];
+                    ((Label)row[0]).text = session.Candidates[option.Index].Name;
+                    row.tooltip = $"Вес: {option.Weight}";
+                    ((Label)row[1]).text = Probability(twoChances ? option.SpinChance : option.WinChance);
+                    if (twoChances)
+                        ((Label)row[2]).text = Probability(option.WinChance);
+                }
+            };
+            list.AddToClassList("wheel-row-scroll");
+            side.Add(Search("Поиск по тайтлу", wheelSearch, value =>
+            {
+                wheelSearch = value;
+                UpdateParticipants();
+            }));
+            side.Add(Rule());
+            results.Add(header);
+            results.Add(list);
+            side.Add(results);
+            side.Add(Text($"{session.Remaining} из {session.Candidates.Count} осталось", "wheel-summary", "gold-text", "strong", "center-text"));
+            UpdateParticipants();
+            return side;
+
+            void UpdateParticipants()
+            {
+                visible = options.Where(item =>
+                    session.Candidates[item.Index].Name.Contains(wheelSearch, StringComparison.OrdinalIgnoreCase)).ToList();
+                list.itemsSource = visible;
+                list.style.height = Mathf.Clamp(visible.Count * 37f, 37f, compact ? 300f : 407f);
+                list.Rebuild();
+            }
+        }
+
+        private static string Probability(double chance) => chance > 0 && chance < 0.0001 ? "< 0,01 %"
+            : $"{(chance * 100).ToString("0.00", CultureInfo.GetCultureInfo("ru-RU"))} %";
+
+        private void SelectWheelTab(int index, bool mobileAction = false)
+        {
+            wheelPanelOpen = !mobileAction || !wheelPanelOpen || wheelTab != index;
+            wheelTab = index;
+            RenderPage();
+            if (compact && wheelPanelOpen)
+            {
+                ScrollView scroll = pageScroll;
+                VisualElement side = scroll.Q(className: "wheel-side");
+                if (side != null)
+                    scroll.schedule.Execute(() => scroll.ScrollTo(side));
+            }
+        }
+
+        private float WheelSize() => compact ? 420f : Mathf.Clamp(viewHeight - 325f, 310f, 540f);
+
+        private void UpdateWheelSize()
+        {
+            if (wheelGraphic != null)
+                wheelGraphic.style.maxWidth = WheelSize();
+        }
+
+        private void ToggleStream()
+        {
+            SetStream(!streamView);
+            Render();
+        }
+
+        private void SetStream(bool enabled)
+        {
+            streamView = enabled;
+#if !UNITY_EDITOR
+            if (enabled && !compact)
+            {
+                priorFullscreen = UnityEngine.Screen.fullScreen;
+                UnityEngine.Screen.fullScreen = true;
+            }
+            else if (!enabled && priorFullscreen.HasValue)
+            {
+                UnityEngine.Screen.fullScreen = priorFullscreen.Value;
+                priorFullscreen = null;
+            }
+#endif
+        }
+
+        private bool WheelCanSpin() => !randomBusy && CurrentSession is { Active: true, Pending: null };
+
+        private async void StartSpin()
+        {
+            WheelSession session = CurrentSession;
+            if (!WheelCanSpin())
+                return;
+            autoSpin?.Pause();
+            randomBusy = true;
+            using (var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token))
+            {
+                randomRequest = request;
+                try
+                {
+                    RenderPage();
+                    await randomOrg.Generate(session, (read, offset) => session.Prepare(read, offset), request.Token);
+                    if (disposed || !ReferenceEquals(session, CurrentSession) || !ChangeData(() => { }))
+                        return;
+                }
+                catch (Exception exception) when (exception is FormatException or InvalidOperationException)
+                {
+                    if (!disposed)
+                        Notify("Ошибка крутки", exception.Message);
+                    return;
+                }
+                finally
+                {
+                    randomRequest = null;
+                    randomBusy = false;
+                    if (!disposed)
+                        RenderPage();
+                }
+            }
+
+            landedOptions = null;
+            WheelStep step = session.Pending;
+            float initial = Mathf.Repeat(rotation, 360f);
+            float target = SectorAngle(session.Options(), step.Choice);
+            float landing = initial + 1080f + Mathf.Repeat(target - initial, 360f);
+            float started = Time.unscaledTime;
+            RenderPage();
+            spinning = app.schedule.Execute(() =>
+            {
+                float progress = Mathf.Clamp01((Time.unscaledTime - started) / step.Seconds);
+                rotation = Mathf.Lerp(initial, landing, 1f - Mathf.Pow(1f - progress, 3f));
+                if (currentScreen == Screen.Wheel)
+                    wheelGraphic?.SetAngle(rotation);
+                if (progress >= 1f)
+                    FinishSpin();
+            }).Every(16);
+        }
+
+        private static float SectorAngle(IReadOnlyList<WheelOption> options, int index)
+        {
+            int offset = 0;
+            int total = options.Sum(item => item.Units);
+            foreach (WheelOption option in options)
+            {
+                if (option.Index == index)
+                    return Mathf.Repeat((float)(-(offset + option.Units * 0.5) * 360 / total), 360f);
+                offset += option.Units;
+            }
+            return 0f;
+        }
+
+        private void FinishSpin()
+        {
+            WheelSession session = CurrentSession;
+            WheelStep step = session?.Pending;
+            if (step == null)
+                return;
+            spinning?.Pause();
+            spinning = null;
+            var sectors = session.Options().ToArray();
+            if (!ChangeData(() => session.Apply(step.Number)))
+                return;
+            landedOptions = sectors;
+            rotation = SectorAngle(sectors, step.Choice);
+            if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel)
+                RenderPage();
+            ScheduleNextSpin();
+        }
+
+        private void ScheduleNextSpin()
+        {
+            autoSpin?.Pause();
+            if (!automatic || CurrentSession?.Mode == WheelMode.Ordinary || !WheelCanSpin())
+                return;
+            autoSpin = app.schedule.Execute(() =>
+            {
+                if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel)
+                    StartSpin();
+            }).StartingIn(600);
+        }
+
+        private void InterruptSession(WheelSession session)
+        {
+            VisualElement dialog = Dialog("Завершить сессию?");
+            dialog.Add(Text("Сессия сохранится в истории."));
+            dialog.Add(Actions(Button("Отмена", CloseOverlay), Button("Завершить", () =>
+            {
+                if (session.Pending != null)
+                    FinishSpin();
+                if (CurrentSession != session || !ChangeData(() =>
+                {
+                    if (session.Active)
+                        session.Interrupted = true;
+                }))
+                    return;
+                automatic = false;
+                autoSpin?.Pause();
+                OpenSessionHistory(session);
+            }, "primary")));
+        }
+    }
+}

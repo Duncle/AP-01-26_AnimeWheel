@@ -1,0 +1,112 @@
+.catalog-toolbar > .dropdown { width: 35%; }
+.catalog-filters { margin: 0 0 12px; }
+.catalog-filters > .catalog-filter { min-height: 31px; margin: 0 5px 5px 0; padding: 3px 8px; }
+.catalog-table-cell { flex-grow: 1; flex-basis: 0; min-width: 0; }
+.catalog-table .table-row { min-height: 45px; padding-left: 12px; padding-right: 12px; }
+.catalog-table .selected-row { border-bottom-width: 1px; }
+.catalog-table .catalog-name-sort {
+    flex-grow: 1.55;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 26px;
+    justify-content: flex-start;
+    padding: 0;
+    -unity-font-style: bold;
+}
+.library-select-button {
+    background-color: transparent;
+    -unity-text-align: upper-left;
+    margin: 0;
+}
+.catalog-table .library-select-button { border-top-width: 0; border-right-width: 0; border-left-width: 0; border-radius: 0; }
+.catalog-table .library-select-button.selected-row { border-width: 1px; border-radius: 8px; }
+.library-select-button:hover:enabled { opacity: 0.84; }
+.catalog-table .library-select-button:focus, .library-history-card:focus { border-width: 2px; }
+.catalog-admission { padding-left: 2px; }
+.catalog-side { min-width: 240px; }
+.catalog-detail { padding-bottom: 15px; }
+.catalog-detail-title { justify-content: space-between; margin-bottom: 12px; }
+.catalog-title-input { flex-grow: 1; min-width: 0; }
+.catalog-title-input .unity-base-text-field__input {
+    min-height: 39px;
+    font-size: 24px;
+    -unity-font-style: bold;
+    padding-left: 0;
+    border-width: 0;
+}
+.catalog-title-input .unity-base-text-field__input:focus { border-bottom-width: 1px; }
+.catalog-freeze-notice { margin: 9px 0 5px; padding: 9px; border-radius: 8px; }
+.catalog-freeze-notice .catalog-frost { font-size: 28px; margin-right: 9px; }
+.library-empty > .text { margin-bottom: 5px; }
+
+.library-import-sources { margin: 8px 0 11px; }
+.library-import-sources > .button { flex-grow: 1; flex-basis: 0; }
+.library-import-source .multiline { max-height: 133px; }
+.library-import-source .multiline .unity-base-text-field__input { min-height: 95px; }
+.library-import-scroll { max-height: 282px; }
+.import-preview-heading { margin: 4px 0 9px; }
+.import-preview-action { flex-grow: 1.4; flex-basis: 0; min-width: 0; }
+.import-preview-action > .chip { max-width: 100%; }
+.import-preview-line { min-height: 39px; }
+.table-row > .import-preview-action { flex-grow: 1.4; }
+.import-preview-entry { border-top-width: 1px; }
+.import-preview-error { border-width: 1px; border-radius: 7px; }
+.import-preview-message { margin: 0 9px 6px; }
+.library-import-footer { justify-content: flex-end; }
+.library-import-footer > .button { min-width: 122px; }
+.library-import-footer > .accent-fill { min-width: 168px; }
+
+.library-history-toolbar { margin-bottom: 0; }
+.library-history-toolbar > .dropdown { width: 30%; }
+.library-history-card {
+    align-items: stretch;
+    flex-direction: column;
+    margin-bottom: 8px;
+    min-height: 87px;
+}
+.library-history-card > .text { margin-top: 4px; }
+.library-history-card .card-title { font-size: 18px; }
+.library-history-result { margin-top: 6px; }
+.library-history-winner-label, .library-history-result > .chip { margin-right: 4px; }
+.library-history-result > .chip { margin-left: auto; }
+.library-history-detail-body { border-left-width: 1px; padding: 1px 0 12px 14px; }
+.library-history-meta { align-items: flex-start; margin: 4px 0 8px; }
+.library-history-meta .text { margin-bottom: 2px; }
+.library-history-actions { margin-bottom: 5px; }
+.library-history-actions > .button { flex-grow: 1; margin-right: 5px; padding-left: 7px; padding-right: 7px; }
+.library-history-source { margin-top: 8px; }
+.library-history-source > .row { margin-top: 4px; }
+.library-history-source .chip { margin: 3px 6px 3px 0; }
+.library-checks { padding-top: 4px; padding-bottom: 4px; }
+.library-check-pending { width: 23px; margin-right: 10px; }
+.library-check-status { margin-top: 5px; }
+
+.compact .catalog-filters { margin-bottom: 4px; }
+.compact .catalog-filters > .catalog-filter { min-height: 29px; padding: 2px 6px; }
+.compact .catalog-table { border-width: 0; }
+.compact .catalog-table .table-row { min-height: 42px; padding: 3px 8px; }
+.compact .catalog-table .catalog-cell-name { flex-basis: 0; }
+.compact .catalog-table .catalog-frost, .compact .catalog-table .catalog-chevron { flex-grow: 0; flex-basis: auto; margin-left: 9px; font-size: 19px; }
+.compact .catalog-side { min-width: 0; margin-top: 9px; }
+.compact .catalog-detail .catalog-detail-handle { padding: 0 11px; min-height: 20px; align-self: center; margin: 0 0 1px; }
+.compact .catalog-detail-title { margin-bottom: 5px; }
+.compact .catalog-title-input .unity-base-text-field__input { min-height: 30px; font-size: 20px; padding: 1px 0; }
+.compact .catalog-detail .field-line { margin-bottom: 4px; }
+.compact .catalog-detail .field .unity-base-text-field__input { min-height: 27px; padding: 3px 7px; font-size: 13px; }
+.compact .catalog-detail .catalog-title-input .unity-base-text-field__input { font-size: 20px; padding-left: 0; }
+.compact .catalog-detail .dropdown { min-height: 28px; }
+.compact .catalog-detail .dropdown .unity-base-popup-field__input { padding-top: 2px; padding-bottom: 2px; }
+
+.compact .library-import-dialog { top: 54px; }
+.compact .library-import-table { border-width: 0; margin: 0; }
+.compact .import-preview-entry { border-width: 1px; border-radius: 7px; margin-bottom: 5px; }
+.compact .import-preview-line { min-height: 46px; }
+.compact .import-preview-action { flex-grow: 0; flex-basis: auto; max-width: 45%; margin-left: 8px; }
+.compact .library-import-footer > .button { width: 100%; margin-right: 0; }
+.compact .library-history-card { min-height: 70px; }
+.compact .library-history-detail-body { border-left-width: 0; border-top-width: 1px; padding: 3px 0 7px; }
+.compact .library-history-back { min-height: 30px; align-self: flex-start; padding-left: 0; margin-bottom: 3px; }
+.compact .library-history-detail .heading { font-size: 24px; }
+.compact .library-history-meta { flex-direction: column; align-items: stretch; margin: 1px 0 4px; }
+.compact .library-history-actions { flex-direction: column; align-items: stretch; }
+.compact .library-history-actions > .button { margin-right: 0; }

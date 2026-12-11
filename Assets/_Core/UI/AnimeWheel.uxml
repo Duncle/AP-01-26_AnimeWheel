@@ -1,0 +1,15 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="AnimeWheel.uss" />
+    <Style src="LibraryScreens.uss" />
+    <ui:VisualElement name="app" class="app">
+        <ui:VisualElement name="frame" class="frame edge">
+            <ui:VisualElement name="mobile-header" class="mobile-header surface edge" />
+            <ui:VisualElement class="body">
+                <ui:VisualElement name="navigation" class="navigation surface edge" />
+                <ui:VisualElement name="page" class="page" />
+            </ui:VisualElement>
+            <ui:VisualElement name="player" class="player raised edge" />
+        </ui:VisualElement>
+        <ui:VisualElement name="overlay" class="overlay hidden" />
+    </ui:VisualElement>
+</ui:UXML>

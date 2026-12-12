@@ -34,7 +34,6 @@ namespace AnimeWheel.Presentation
         private readonly LocalDatabase database = new(UnityEngine.Application.persistentDataPath);
         private bool streamView;
         private bool menuOpen;
-        private float viewHeight;
         private ScrollView pageScroll;
         private VisualElement dialogTrigger;
         private float volume = 70;
@@ -114,17 +113,12 @@ namespace AnimeWheel.Presentation
             if (evt.target != app || evt.newRect.width <= 0)
                 return;
             bool useCompact = evt.newRect.width < CompactWidth;
-            bool changedHeight = Mathf.Abs(evt.newRect.height - viewHeight) > 18f;
-            viewHeight = evt.newRect.height;
+            app.EnableInClassList("short-window", evt.newRect.height < 630);
             if (compact != useCompact)
             {
                 compact = useCompact;
                 SetMenu(false);
                 Render();
-            }
-            else if (currentScreen == Screen.Wheel && changedHeight)
-            {
-                UpdateWheelSize();
             }
         }
 
@@ -168,11 +162,19 @@ namespace AnimeWheel.Presentation
             page.Clear();
             volumeControls.Clear();
             volumeLabels.Clear();
-            pageScroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
-            pageScroll.AddToClassList("scroll-page");
-            page.Add(pageScroll);
             var content = Element("page-content");
-            pageScroll.Add(content);
+            if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && !compact)
+            {
+                pageScroll = null;
+                page.Add(content);
+            }
+            else
+            {
+                pageScroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                pageScroll.AddToClassList("scroll-page");
+                page.Add(pageScroll);
+                pageScroll.Add(content);
+            }
 
             switch (currentScreen)
             {
@@ -188,7 +190,7 @@ namespace AnimeWheel.Presentation
 
             BuildPlayer();
             themes.Apply(app);
-            if (previous > 0)
+            if (previous > 0 && pageScroll != null)
             {
                 ScrollView scroll = pageScroll;
                 scroll.schedule.Execute(() => scroll.scrollOffset = new Vector2(0, previous));

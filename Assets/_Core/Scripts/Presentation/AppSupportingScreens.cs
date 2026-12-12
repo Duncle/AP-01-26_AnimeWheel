@@ -393,6 +393,65 @@ namespace AnimeWheel.Presentation
 
         private static string Clock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";
 
+        private static ScrollView BracketCanvas()
+        {
+            var scroll = new ScrollView(ScrollViewMode.VerticalAndHorizontal);
+            var viewport = scroll.contentViewport;
+            int pointer = -1;
+            Vector2 origin = default;
+            Vector2 offset = default;
+            bool dragging = false;
+
+            viewport.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.pointerType != UnityEngine.UIElements.PointerType.mouse || evt.button is not (0 or 2))
+                    return;
+                pointer = evt.pointerId;
+                origin = evt.position;
+                offset = scroll.scrollOffset;
+                dragging = false;
+            }, TrickleDown.TrickleDown);
+            viewport.RegisterCallback<PointerLeaveEvent>(evt =>
+            {
+                if (evt.target == viewport && !dragging)
+                    pointer = -1;
+            });
+            viewport.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                if (evt.pointerId != pointer || (evt.pressedButtons & 5) == 0)
+                    return;
+                Vector2 delta = (Vector2)evt.position - origin;
+                if (!dragging)
+                {
+                    // Let the match button handle clicks until the pointer clearly moves.
+                    if (delta.sqrMagnitude < 25f)
+                        return;
+                    dragging = true;
+                    viewport.CapturePointer(pointer);
+                }
+                scroll.scrollOffset = offset - delta;
+                evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
+            viewport.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (evt.pointerId != pointer)
+                    return;
+                pointer = -1;
+                if (dragging)
+                {
+                    dragging = false;
+                    viewport.ReleasePointer(evt.pointerId);
+                    evt.StopPropagation();
+                }
+            }, TrickleDown.TrickleDown);
+            viewport.RegisterCallback<PointerCaptureOutEvent>(evt =>
+            {
+                if (evt.target == viewport && evt.pointerId == pointer)
+                    pointer = -1;
+            });
+            return scroll;
+        }
+
         private void BuildBracket(VisualElement content)
         {
             WheelSession session = database.Data.Sessions.Find(item => item.Id == bracketSessionId);
@@ -409,7 +468,7 @@ namespace AnimeWheel.Presentation
             var layout = Element("bracket-layout");
             VisualElement canvas = compact
                 ? Element("bracket-compact")
-                : new ScrollView(ScrollViewMode.VerticalAndHorizontal);
+                : BracketCanvas();
             if (!compact)
             {
                 canvas.AddToClassList("bracket-scroll");
@@ -600,6 +659,30 @@ namespace AnimeWheel.Presentation
             }, "primary")));
         }
 
+        // Walk from the final through the actual feeder slots, including byes.
+        // Each semifinal owns one side and its two feeders own the upper/lower quarters.
+        private static int[] BracketQuarters(WheelSession session)
+        {
+            var quarters = new int[session.Matches.Count];
+            for (int i = quarters.Length - 1; i >= 0; i--)
+            {
+                var match = session.Matches[i];
+                for (int slot = 0; slot < match.Slots.Count; slot++)
+                {
+                    int feeder = match.Slots[slot].Match;
+                    if (feeder < 0)
+                        continue;
+                    quarters[feeder] = match.Stage switch
+                    {
+                        MatchStage.Final => slot * 2,
+                        MatchStage.Semifinal => quarters[i] + slot,
+                        _ => quarters[i]
+                    };
+                }
+            }
+            return quarters;
+        }
+
         private void BuildStoredBracket(VisualElement content, WheelSession session)
         {
             content.AddToClassList("bracket-page");
@@ -608,7 +691,7 @@ namespace AnimeWheel.Presentation
                 () => Navigate(bracketOrigin), "primary", "arrow-left"));
 
             var layout = Element("bracket-layout");
-            VisualElement canvas = compact ? Element("bracket-compact") : new ScrollView(ScrollViewMode.VerticalAndHorizontal);
+            VisualElement canvas = compact ? Element("bracket-compact") : BracketCanvas();
             if (!compact)
             {
                 canvas.AddToClassList("bracket-scroll");
@@ -616,12 +699,21 @@ namespace AnimeWheel.Presentation
             }
             layout.Add(canvas);
             var detail = Card("bracket-detail");
-            layout.Add(detail);
+            if (compact)
+                layout.Add(detail);
+            else
+            {
+                var details = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                details.AddToClassList("match-details-scroll");
+                details.Add(detail);
+                layout.Add(details);
+            }
 
             var rounds = session.Matches.GroupBy(match => match.Round).ToArray();
+            int[] quarters = BracketQuarters(session);
             int current = session.Active ? session.NextMatch : -1;
             var toolbar = Element("toolbar");
-            toolbar.Add(Search("Найти тайтл", bracketSearch, value =>
+            toolbar.Add(Search("Тайтл или советчик", bracketSearch, value =>
             {
                 bracketSearch = value;
                 Refresh();
@@ -633,7 +725,8 @@ namespace AnimeWheel.Presentation
                     roundIndex = session.Matches[current].Round;
                     bracketSearch = "";
                     RenderPage();
-                    ScrollToMatch();
+                    if (compact)
+                        ScrollToMatch();
                 }, "primary"));
             if (!compact)
             {
@@ -660,11 +753,14 @@ namespace AnimeWheel.Presentation
             }
             content.Add(layout);
             Refresh();
+            if (!compact && selectedMatch > 0)
+                ScrollToMatch();
 
             void Zoom(float change)
             {
                 bracketZoom = Mathf.Clamp(bracketZoom + change, 0.7f, 1.6f);
                 Refresh();
+                ScrollToMatch();
             }
 
             void Refresh()
@@ -679,29 +775,60 @@ namespace AnimeWheel.Presentation
                     detail.Add(Text(RoundTitle(match), "muted"));
                     detail.Add(Text(MatchStatus(match, index), "chip", "raised"));
                     detail.Add(Rule());
+                    var options = index == current ? session.Options() : null;
                     foreach (MatchSlot slot in match.Slots)
-                        detail.Add(Text(SlotName(slot), session.Resolve(slot) == match.Winner && match.Winner >= 0 ? "gold-text" : "text"));
+                    {
+                        int candidate = session.Resolve(slot);
+                        if (index != current)
+                            detail.Add(Text(SlotName(slot), candidate == match.Winner && match.Winner >= 0 ? "gold-text" : "text"));
+                        else if (candidate >= 0)
+                            detail.Add(TableRow(SlotName(slot), Probability(options.First(o => o.Index == candidate).SpinChance)));
+                        if (candidate >= 0 && !string.IsNullOrWhiteSpace(session.Candidates[candidate].Adviser))
+                            detail.Add(Text($"Советчик · {session.Candidates[candidate].Adviser}", "small", "gold-text"));
+                    }
                     if (index == current)
                     {
-                        foreach (WheelOption option in session.Options())
-                            detail.Add(TableRow(session.Candidates[option.Index].Name, Probability(option.SpinChance)));
                         detail.Add(Button("К колесу", () => Navigate(Screen.Wheel), "primary"));
                     }
                 }
 
                 var graph = new BracketGraphic(themes);
-                const float stride = 226;
-                const float width = 206;
-                if (!compact)
-                    graph.style.width = (stride * rounds.Length + 12) * bracketZoom;
+                const float stride = 258;
+                const float width = 226;
+                int finalRound = rounds.Length - 1;
+                graph.style.width = (2 * finalRound * stride + width + 24) * bracketZoom;
                 var positions = new Dictionary<int, Vector2>();
-                var offsets = rounds.Select(_ => 53f).ToArray();
+                var heights = new float[4];
+                var centers = new float[quarters.Length];
+                float CardHeight(WheelMatch match) => 64 + 26 * match.Slots.Count;
+                for (int i = 0; i < quarters.Length; i++)
+                {
+                    var match = session.Matches[i];
+                    if (match.Round != 0)
+                        break;
+                    int quarter = quarters[i];
+                    centers[i] = heights[quarter] + CardHeight(match) / 2;
+                    heights[quarter] += CardHeight(match) + 18;
+                }
+                float half = Mathf.Max(208, heights.Max() + 22);
+                for (int i = 0; i < quarters.Length; i++)
+                {
+                    var match = session.Matches[i];
+                    int quarter = quarters[i];
+                    if (match.Stage is MatchStage.Final or MatchStage.Semifinal)
+                        centers[i] = half;
+                    else if (match.Round == 0)
+                        centers[i] += (quarter % 2) * half + (half - heights[quarter]) / 2;
+                    else
+                        centers[i] = match.Slots.Average(slot => centers[slot.Match]);
+                }
+                int lastQuarter = -1;
                 for (int i = 0; i < session.Matches.Count; i++)
                 {
                     WheelMatch match = session.Matches[i];
                     if (compact && bracketSearch.Length == 0 && match.Round != roundIndex)
                         continue;
-                    if (bracketSearch.Length != 0 && !match.Slots.Any(slot => LibraryMatches(SlotName(slot), bracketSearch)))
+                    if (bracketSearch.Length != 0 && !match.Slots.Any(MatchesSearch))
                         continue;
 
                     int index = i;
@@ -713,12 +840,21 @@ namespace AnimeWheel.Presentation
                         if (!compact)
                             ScrollToMatch();
                         else
-                            pageScroll.schedule.Execute(() => pageScroll.ScrollTo(detail));
+                            detail.schedule.Execute(() => pageScroll?.ScrollTo(detail));
                     });
                     card.name = $"match-{i + 1}";
                     card.AddToClassList("match");
                     card.AddToClassList("panel");
                     card.EnableInClassList("gold-edge", i == current || i + 1 == selectedMatch);
+                    bool inQuarter = match.Stage is MatchStage.Qualification or MatchStage.Quarterfinal;
+                    string region = inQuarter ? $"Четверть {quarters[i] + 1}" : RoundTitle(match);
+                    if (compact && inQuarter && lastQuarter != quarters[i])
+                    {
+                        canvas.Add(Text(region, "strong", "gold-text"));
+                        lastQuarter = quarters[i];
+                    }
+                    if (!compact)
+                        card.Add(Text(inQuarter ? $"{region} · {RoundTitle(match)}" : region, "small", "gold-text"));
                     var heading = Row("between");
                     heading.Add(Text($"Матч {i + 1}", "card-title"));
                     heading.Add(Text(MatchStatus(match, i), "chip", i == current ? "accent-fill" : "raised"));
@@ -730,32 +866,46 @@ namespace AnimeWheel.Presentation
                         canvas.Add(card);
                     else
                     {
-                        float y = offsets[match.Round];
-                        float x = 8 + match.Round * stride;
+                        int column = quarters[i] < 2 ? match.Round : 2 * finalRound - match.Round;
+                        float y = centers[i] - CardHeight(match) / 2;
+                        float x = 12 + column * stride;
                         Place(card, x, y);
-                        positions.Add(i, new Vector2(x, y + 22));
-                        offsets[match.Round] += 56 + match.Slots.Count * 32;
+                        positions.Add(i, new Vector2(x, centers[i]));
+                        card.style.height = CardHeight(match) * bracketZoom;
+                        card.style.paddingTop = 5 * bracketZoom;
+                        card.style.paddingBottom = 5 * bracketZoom;
+                        foreach (Label label in card.Query<Label>().ToList())
+                            label.style.fontSize = (label.ClassListContains("chip") ? 10 : 13) * bracketZoom;
                         graph.Add(card);
                     }
                 }
                 if (!compact)
                 {
-                    foreach (var group in rounds)
-                    {
-                        var title = Text(RoundTitle(group.First()), "match-round", "raised");
-                        Place(title, 8 + group.Key * stride, 12);
-                        graph.Add(title);
-                    }
                     foreach (var position in positions)
                     {
                         foreach (MatchSlot slot in session.Matches[position.Key].Slots)
                         {
-                            if (positions.TryGetValue(slot.Match, out Vector2 start))
-                                graph.Connect((start + new Vector2(width, 0)) * bracketZoom, position.Value * bracketZoom);
+                            if (!positions.TryGetValue(slot.Match, out Vector2 start))
+                                continue;
+                            Vector2 end = position.Value;
+                            if (start.x < end.x)
+                                start.x += width;
+                            else
+                                end.x += width;
+                            graph.Connect(start * bracketZoom, end * bracketZoom);
                         }
                     }
-                    graph.style.height = Mathf.Max(460, offsets.Max()) * bracketZoom;
-                    canvas.Add(graph);
+                    graph.style.height = 2 * half * bracketZoom;
+                    if (positions.Count > 0)
+                    {
+                        canvas.Add(graph);
+                        if (bracketSearch.Length != 0 && !positions.ContainsKey(selectedMatch - 1) &&
+                            canvas is ScrollView viewport)
+                        {
+                            var first = graph.Q($"match-{positions.Keys.Min() + 1}");
+                            graph.schedule.Execute(() => viewport.ScrollTo(first));
+                        }
+                    }
                 }
                 if (positions.Count == 0 && !compact && bracketSearch.Length != 0 || compact && canvas.childCount == 0)
                     canvas.Add(Text("Матчи не найдены.", "muted"));
@@ -768,6 +918,13 @@ namespace AnimeWheel.Presentation
                     element.style.top = y * bracketZoom;
                     element.style.width = width * bracketZoom;
                 }
+            }
+
+            bool MatchesSearch(MatchSlot slot)
+            {
+                int candidate = session.Resolve(slot);
+                return LibraryMatches(SlotName(slot), bracketSearch) || candidate >= 0 &&
+                    LibraryMatches(session.Candidates[candidate].Adviser ?? "", bracketSearch);
             }
 
             string SlotName(MatchSlot slot)
@@ -786,17 +943,14 @@ namespace AnimeWheel.Presentation
 
         private void ScrollToMatch()
         {
-            ScrollView scroll = pageScroll;
-            scroll.schedule.Execute(() =>
+            VisualElement root = page;
+            root.schedule.Execute(() =>
             {
-                VisualElement match = scroll.Q($"match-{selectedMatch}");
+                VisualElement match = root.Q($"match-{selectedMatch}");
                 if (match == null)
                     return;
-                ScrollView bracket = scroll.Q<ScrollView>(className: "bracket-scroll");
-                if (bracket != null)
-                    bracket.ScrollTo(match);
-                else
-                    scroll.ScrollTo(match);
+                var scroll = root.Q<ScrollView>(className: "bracket-scroll") ?? pageScroll;
+                scroll?.ScrollTo(match);
             });
         }
     }

@@ -312,7 +312,7 @@ namespace AnimeWheel.Presentation
             }
             AddListImport(dialog, ListExchange.ReadParticipants, incoming =>
                 $"Участников {incoming.Count} · с весом выше 1: {incoming.Count(item => item.Weight > 1)}\n" +
-                string.Join("\n", incoming.Take(5).Select(item => $"{item.Name} · {item.Weight}")), incoming =>
+                string.Join("\n", incoming.Take(5).Select(item => $"{ListExchange.TitleLine(item)} · {item.Weight}")), incoming =>
             {
                 LoadDraft(incoming);
                 if (session)
@@ -324,7 +324,7 @@ namespace AnimeWheel.Presentation
 
         private void LoadDraft(List<WheelCandidate> entries)
         {
-            Draft = string.Join("\n", entries.Select(item => item.Name.Replace('\r', ' ').Replace('\n', ' ')));
+            Draft = string.Join("\n", entries.Select(ListExchange.TitleLine));
             importedDraft = entries;
             useWeights = entries.Any(item => item.Weight != 1);
             weights.Clear();

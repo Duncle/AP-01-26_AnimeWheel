@@ -225,7 +225,7 @@ namespace AnimeWheel.Presentation
         private readonly Label count;
         private readonly List<Label> labels = new();
 
-        public WheelGraphic(AppThemes theme, IReadOnlyList<string> names, float maxSize, bool elimination, IReadOnlyList<int> weights)
+        public WheelGraphic(AppThemes theme, IReadOnlyList<string> names, bool elimination, IReadOnlyList<int> weights)
         {
             this.theme = theme;
             this.names = names;
@@ -241,8 +241,6 @@ namespace AnimeWheel.Presentation
             }
             AddToClassList("wheel-graphic");
             pickingMode = PickingMode.Ignore;
-            style.maxWidth = maxSize;
-            style.height = maxSize;
             rotor = Absolute();
             rotor.generateVisualContent += DrawSectors;
             Add(rotor);
@@ -274,8 +272,6 @@ namespace AnimeWheel.Presentation
                 float size = evt.newRect.width;
                 if (size <= 0)
                     return;
-                if (Mathf.Abs(evt.newRect.height - size) > 0.1f)
-                    style.height = size;
                 PositionLabels(size);
             });
         }
@@ -312,8 +308,9 @@ namespace AnimeWheel.Presentation
         private void PositionLabels(float size)
         {
             Vector2 center = new(size / 2f, size / 2f);
-            float radius = size * 0.338f;
-            float width = size * 0.255f;
+            float diameter = Mathf.Max(0, size - 30f);
+            float radius = diameter * 0.331f;
+            float width = diameter * 0.296f;
             float height = Mathf.Clamp(size / 8.2f, 25f, 55f);
             for (int i = 0; i < labels.Count; i++)
             {
@@ -322,7 +319,7 @@ namespace AnimeWheel.Presentation
                 float radians = degrees * Mathf.Deg2Rad;
                 var middle = center + new Vector2(Mathf.Cos(radians), Mathf.Sin(radians)) * radius;
                 Label label = labels[i];
-                label.style.display = span < 15f ? DisplayStyle.None : DisplayStyle.Flex;
+                label.style.display = span < 15f || diameter < 215f ? DisplayStyle.None : DisplayStyle.Flex;
                 label.style.left = middle.x - width / 2f;
                 label.style.top = middle.y - height / 2f;
                 label.style.width = width;
@@ -332,10 +329,12 @@ namespace AnimeWheel.Presentation
                 label.style.rotate = new Rotate(new Angle(readableAngle));
             }
 
-            caption.style.top = center.y - size * 0.064f;
-            caption.style.fontSize = Mathf.Clamp(size / 26f, 12f, 21f);
-            count.style.top = center.y - size * 0.019f;
-            count.style.fontSize = Mathf.Clamp(size / 9.6f, 27f, 53f);
+            caption.style.display = diameter < 250f ? DisplayStyle.None : DisplayStyle.Flex;
+            caption.style.top = center.y - diameter * 0.075f;
+            caption.style.fontSize = Mathf.Clamp(diameter / 27f, 10f, 21f);
+            float countSize = Mathf.Clamp(diameter / 9.6f, 12f, 53f);
+            count.style.top = center.y - countSize * (diameter < 250f ? 0.62f : 0.19f);
+            count.style.fontSize = countSize;
             RefreshColors();
         }
 

@@ -8,15 +8,16 @@
     html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #21112c; }
     body { font: 16px system-ui, sans-serif; color: #fff; }
     #unity-canvas { display: block; width: 100%; height: 100%; }
-    #loading { position: fixed; inset: 0; display: grid; place-content: center; gap: .75rem; text-align: center; }
+    #loading { position: fixed; inset: auto 0 0; text-align: center; }
+    #loading-text:empty { display: none; }
     #loading[hidden] { display: none; }
-    #progress { width: min(16rem, 70vw); accent-color: #c581f9; }
+    #progress { display: block; width: 100%; height: 4px; border: 0; accent-color: #c581f9; }
   </style>
 </head>
 <body>
   <canvas id="unity-canvas" tabindex="-1" aria-label="Колесо выбора"></canvas>
   <div id="loading" role="status">
-    <span id="loading-text">Загрузка…</span>
+    <span id="loading-text"></span>
     <progress id="progress" max="1" value="0" aria-label="Ход загрузки"></progress>
   </div>
   <script>

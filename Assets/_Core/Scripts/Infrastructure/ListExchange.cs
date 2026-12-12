@@ -76,7 +76,7 @@ namespace AnimeWheel.Infrastructure
         {
             if (csv)
                 return string.Join("\n", entries.Select(entry =>
-                    entry.Name.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                    TitleLine(entry) + "|" +
                     entry.Weight.ToString(CultureInfo.InvariantCulture)));
 
             return JsonUtility.ToJson(new PointaucList
@@ -123,7 +123,7 @@ namespace AnimeWheel.Infrastructure
                     int separator = line.LastIndexOf('|');
                     string name = separator < 0 ? line : line.Substring(0, separator).Trim();
                     string amount = separator < 0 ? "" : line.Substring(separator + 1).Trim();
-                    entries.Add(CreateParticipant(name, "", ParticipantWeight(amount, i + 1), $"Строка {i + 1}"));
+                    entries.Add(ReadTitle(name, i + 1, ParticipantWeight(amount, i + 1)));
                 }
                 return entries;
             }
@@ -135,7 +135,7 @@ namespace AnimeWheel.Infrastructure
                     decimal.TryParse(row.Fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out _)))
             {
                 foreach (CsvRow row in rows)
-                    entries.Add(UnweightedTitle(string.Join(",", row.Fields), row.Line));
+                    entries.Add(ReadTitle(string.Join(",", row.Fields), row.Line));
                 return entries;
             }
             for (int i = 0; i < rows.Count; i++)
@@ -146,17 +146,23 @@ namespace AnimeWheel.Infrastructure
                 if (row.Fields.Count > 2)
                     throw CsvError(row, "ожидаются название и необязательный вес.");
                 string amount = row.Fields.Count == 2 ? row.Fields[1].Trim() : "";
-                entries.Add(CreateParticipant(row.Fields[0], "", ParticipantWeight(amount, row.Line), $"Строка {row.Line}"));
+                entries.Add(ReadTitle(row.Fields[0], row.Line, ParticipantWeight(amount, row.Line)));
             }
             return entries;
         }
 
-        private static WheelCandidate UnweightedTitle(string line, int number)
+        public static string TitleLine(WheelCandidate entry)
+        {
+            string line = string.IsNullOrWhiteSpace(entry.Adviser) ? entry.Name : $"{entry.Name} # {entry.Adviser}";
+            return line.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
+        }
+
+        private static WheelCandidate ReadTitle(string line, int number, int weight = 1)
         {
             int delimiter = line.IndexOf(" # ", StringComparison.Ordinal);
             string name = delimiter < 0 ? line : line[..delimiter];
             string adviser = delimiter < 0 ? "" : line[(delimiter + 3)..].Trim();
-            return CreateParticipant(name, adviser, 1, $"Строка {number}");
+            return CreateParticipant(name, adviser, weight, $"Строка {number}");
         }
 
         public static List<WheelCandidate> ReadPlainTitles(string text)
@@ -164,7 +170,7 @@ namespace AnimeWheel.Infrastructure
             var entries = text.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
                 .Select((line, index) => (line, index))
                 .Where(row => !string.IsNullOrWhiteSpace(row.line))
-                .Select(row => UnweightedTitle(row.line.Trim(), row.index + 1)).ToList();
+                .Select(row => ReadTitle(row.line.Trim(), row.index + 1)).ToList();
             if (entries.Count is 0 or > 1000)
                 throw new FormatException("Список должен содержать от 1 до 1000 участников.");
             return entries;

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AP-01-26_AnimeWheel</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #21112c; }
+    body { font: 16px system-ui, sans-serif; color: #fff; }
+    #unity-canvas { display: block; width: 100%; height: 100%; }
+    #loading { position: fixed; inset: 0; display: grid; place-content: center; gap: .75rem; text-align: center; }
+    #loading[hidden] { display: none; }
+    #progress { width: min(16rem, 70vw); accent-color: #c581f9; }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1" aria-label="Колесо выбора"></canvas>
+  <div id="loading" role="status">
+    <span id="loading-text">Загрузка…</span>
+    <progress id="progress" max="1" value="0" aria-label="Ход загрузки"></progress>
+  </div>
+  <script>
+    const canvas = document.getElementById("unity-canvas");
+    const loading = document.getElementById("loading");
+    const progress = document.getElementById("progress");
+    const config = {
+      arguments: [],
+      dataUrl: "Build/AP-01-26_AnimeWheel.data.unityweb",
+      frameworkUrl: "Build/AP-01-26_AnimeWheel.framework.js.unityweb",
+      codeUrl: "Build/AP-01-26_AnimeWheel.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "DefaultCompany",
+      productName: "AP-01-26_AnimeWheel",
+      productVersion: "1.0",
+      matchWebGLToCanvasSize: true,
+      // UI Toolkit uses a fixed pixel scale. Keep layout widths in CSS pixels.
+      devicePixelRatio: 1,
+      autoSyncPersistentDataPath: true
+    };
+    function showLoadError() {
+      document.getElementById("loading-text").textContent = "Не удалось загрузить приложение. Обновите страницу.";
+      progress.hidden = true;
+    }
+    const loader = document.createElement("script");
+    loader.src = "Build/AP-01-26_AnimeWheel.loader.js";
+    loader.onerror = showLoadError;
+    loader.onload = () => createUnityInstance(canvas, config, value => {
+      progress.value = value;
+    }).then(() => { loading.hidden = true; }).catch(error => {
+      console.error(error);
+      showLoadError();
+    });
+    document.body.appendChild(loader);
+  </script>
+</body>
+</html>

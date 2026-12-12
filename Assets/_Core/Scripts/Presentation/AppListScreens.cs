@@ -14,6 +14,7 @@ namespace AnimeWheel.Presentation
     internal sealed partial class AnimeWheelUi
     {
         private List<WheelCandidate> importedDraft;
+        private string DefaultGroupName => database.Data.FindGroup(catalogPack)?.Name ?? "Мой список";
 
         private IEnumerable<string> TitleGroupNames(CatalogTitle title)
         {
@@ -218,14 +219,17 @@ namespace AnimeWheel.Presentation
                 Button("Экспорт JSON", () => ExportList(ListExchange.WriteCatalog(snapshot, false), false), "gold", "download"),
                 Button("Экспорт CSV", () => ExportList(ListExchange.WriteCatalog(snapshot, true), true), "gold", "download"),
                 Button("Резервная копия", OpenBackup, "")));
-            AddListImport(dialog, (text, csv) => ListExchange.ReadCatalog(text, csv, group?.Name ?? "Аниме"),
+            TextField destination = Field(DefaultGroupName);
+            dialog.Add(FieldLine("Группа для списка", destination));
+            AddListImport(dialog, (text, csv) => ListExchange.ReadCatalog(text, csv, destination.value),
                 SummarizeCatalog, incoming =>
             {
                 if (!ChangeData(() => MergeCatalog(incoming)))
                     return;
                 CloseOverlay();
                 RenderPage();
-            });
+            }, readText: text => ListExchange.CatalogFromTitles(ListExchange.ReadPlainTitles(text), destination.value),
+                destination: destination);
         }
 
         private string SummarizeCatalog(AnimeData incoming)
@@ -234,7 +238,7 @@ namespace AnimeWheel.Presentation
                 throw new FormatException("Список пуст.");
             foreach (CatalogGroup group in incoming.Groups)
             {
-                if (ReservedGroupName(group.Name) || group.Name.Contains(",") ||
+                if (string.IsNullOrWhiteSpace(group.Name) || ReservedGroupName(group.Name) || group.Name.Contains(",") ||
                     database.Data.Packs.Any(pack => LibraryKey(pack.Name) == LibraryKey(group.Name)))
                     throw new FormatException($"Название «{group.Name}» уже занято или зарезервировано.");
             }
@@ -315,7 +319,7 @@ namespace AnimeWheel.Presentation
                     sessionPack = OwnPack;
                 CloseOverlay();
                 RenderPage();
-            });
+            }, readText: ListExchange.ReadPlainTitles);
         }
 
         private void LoadDraft(List<WheelCandidate> entries)
@@ -327,11 +331,14 @@ namespace AnimeWheel.Presentation
         }
 
         private void AddListImport<T>(VisualElement dialog, Func<string, bool, T> read,
-            Func<T, string> summarize, Action<T> apply, bool jsonOnly = false) where T : class
+            Func<T, string> summarize, Action<T> apply, bool jsonOnly = false,
+            Func<string, T> readText = null, TextField destination = null) where T : class
         {
             const string json = "JSON";
             const string csv = "CSV";
-            DropdownField format = Dropdown(json, jsonOnly ? new[] { json } : new[] { json, csv }, _ => { });
+            const string txt = "TXT";
+            string[] formats = jsonOnly ? new[] { json } : readText == null ? new[] { json, csv } : new[] { json, csv, txt };
+            DropdownField format = Dropdown(json, formats, _ => { });
             TextField input = Field("", true);
             input.textEdition.placeholder = "Вставьте содержимое файла";
             Label preview = Text("", "notice", "edge");
@@ -354,7 +361,7 @@ namespace AnimeWheel.Presentation
                             return;
                         string extension = Path.GetExtension(file.Name);
                         format.SetValueWithoutNotify(jsonOnly || extension.Equals(".json", StringComparison.OrdinalIgnoreCase)
-                            ? json : csv);
+                            ? json : readText != null && extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) ? txt : csv);
                         input.SetValueWithoutNotify(file.Text);
                         Refresh();
                     }
@@ -375,6 +382,7 @@ namespace AnimeWheel.Presentation
             dialog.Add(Actions(Button("Отмена", CloseOverlay), confirm));
             input.RegisterValueChangedCallback(_ => Refresh());
             format.RegisterValueChangedCallback(_ => Refresh());
+            destination?.RegisterValueChangedCallback(_ => Refresh());
             themes.Apply(dialog);
             Refresh();
 
@@ -387,7 +395,7 @@ namespace AnimeWheel.Presentation
                 {
                     try
                     {
-                        T data = read(input.value, format.value == csv);
+                        T data = format.value == txt ? readText(input.value) : read(input.value, format.value == csv);
                         preview.text = summarize(data);
                         parsed = data;
                     }

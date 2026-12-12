@@ -245,7 +245,7 @@ namespace AnimeWheel.Presentation
                     Draft = text;
                     RenderPage();
                 }), "", "upload"), Button("Сохранить пак", SaveDraftPack, "gold")));
-                var asAnime = new Toggle("Сопоставить со списком аниме") { value = animeDraft };
+                var asAnime = new Toggle("Сопоставить с каталогом") { value = animeDraft };
                 asAnime.RegisterValueChangedCallback(evt => { animeDraft = evt.newValue; RenderPage(); });
                 setup.Add(asAnime);
             }

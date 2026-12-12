@@ -130,11 +130,11 @@ namespace AnimeWheel.Presentation
             {
                 Button menu = Button(string.Empty, OpenCatalogMenu, "flat", "more");
                 menu.tooltip = "Действия и фильтры базы";
-                Header(content, "База аниме", add, menu);
+                Header(content, catalogName, add, menu);
             }
             else
             {
-                Header(content, "База аниме", add,
+                Header(content, catalogName, add,
                     Button("Группы", OpenGroups, "", "catalog"),
                     Button("Импорт TXT", () => OpenImport(), "gold", "upload"),
                     Button("JSON / CSV", OpenCatalogTransfer, "gold", "download"));
@@ -209,7 +209,7 @@ namespace AnimeWheel.Presentation
             {
                 VisualElement empty = Card("library-empty");
                 bool hasTitles = VisibleCatalog().Any();
-                empty.Add(Text(hasTitles ? "Тайтлы не найдены" : "База аниме пуста", "card-title"));
+                empty.Add(Text(hasTitles ? "Тайтлы не найдены" : "В каталоге пока пусто", "card-title"));
                 empty.Add(Text(hasTitles
                     ? "Измените запрос или выберите другой фильтр."
                     : "Добавьте тайтл вручную или импортируйте список TXT.", "muted"));
@@ -323,7 +323,7 @@ namespace AnimeWheel.Presentation
 
         private void OpenCatalogMenu()
         {
-            VisualElement dialog = Dialog("База аниме");
+            VisualElement dialog = Dialog(catalogName);
             dialog.Add(FieldLine("Группа", CatalogPacks(value =>
             {
                 catalogPack = value;
@@ -362,7 +362,7 @@ namespace AnimeWheel.Presentation
             DropdownField status = Dropdown(title?.Status ?? WatchStatuses[0], WatchStatuses, _ => { });
             TextField started = Field(title?.Started ?? string.Empty);
             TextField finished = Field(title?.Finished ?? string.Empty);
-            TextField pack = Field(title == null ? "Аниме" : string.Join(", ", TitleGroupNames(title)));
+            TextField pack = Field(title == null ? DefaultGroupName : string.Join(", ", TitleGroupNames(title)));
             TextField days = Field(LibraryDays(started.value, finished.value));
             days.isReadOnly = true;
             advisers.tooltip = "Укажите нескольких советчиков через запятую.";
@@ -531,7 +531,10 @@ namespace AnimeWheel.Presentation
         private void OpenImport(Action<string> accept = null)
         {
             bool toCatalog = accept == null;
-            VisualElement dialog = Dialog(toCatalog ? "Импорт аниме" : "Импорт списка");
+            VisualElement dialog = Dialog(toCatalog ? "Импорт в каталог" : "Импорт списка");
+            TextField groupName = toCatalog ? Field(DefaultGroupName) : null;
+            if (toCatalog)
+                dialog.Add(FieldLine("Группа", groupName));
             dialog.parent.AddToClassList("library-import-dialog");
             dialog.Add(Text("Источник списка", "card-title"));
             VisualElement sources = Row("table", "edge", "library-import-sources");
@@ -555,7 +558,13 @@ namespace AnimeWheel.Presentation
                     return;
                 }
 
-                if (ChangeData(() => ApplyCatalogImport(rows)))
+                string group = groupName.value.Trim();
+                if (!GroupNameAvailable(group, database.Data.FindGroup(group)))
+                {
+                    summary.text = "Введите свободное имя или имя существующей группы без запятых.";
+                    return;
+                }
+                if (ChangeData(() => ApplyCatalogImport(rows, group)))
                 {
                     CloseOverlay();
                     RenderPage();
@@ -765,7 +774,7 @@ namespace AnimeWheel.Presentation
         private static bool AddsLibraryAdviser(ImportRow row) =>
             row.Existing != null && MergeLibraryAdvisers(row.Existing.Advisers, row.Adviser) != row.Existing.Advisers;
 
-        private void ApplyCatalogImport(IEnumerable<ImportRow> rows)
+        private void ApplyCatalogImport(IEnumerable<ImportRow> rows, string group)
         {
             var byName = VisibleCatalog().ToDictionary(title => LibraryKey(title.Name));
             foreach (ImportRow row in rows)
@@ -780,10 +789,9 @@ namespace AnimeWheel.Presentation
                 {
                     var added = new CatalogTitle(row.Name, MergeLibraryAdvisers(string.Empty, row.Adviser));
                     StoreTitle(added);
-                    if (GroupNameAvailable("Аниме", database.Data.FindGroup("Аниме")))
-                        database.Data.AddToGroup(added, "Аниме");
                     byName.Add(key, added);
                 }
+                database.Data.AddToGroup(byName[key], group);
             }
             catalogQuery = string.Empty;
             catalogFilter = CatalogFilters[0];

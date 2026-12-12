@@ -402,7 +402,7 @@ namespace AnimeWheel.Presentation
                 return;
             }
             content.AddToClassList("bracket-page");
-            Header(content, compact ? "Сетка" : "Сетка · Аниме", Button(
+            Header(content, compact ? "Сетка" : "Турнирная сетка", Button(
                 bracketOrigin == Screen.History ? "К истории" : "К колесу",
                 () => Navigate(bracketOrigin), "primary", "arrow-left"));
 

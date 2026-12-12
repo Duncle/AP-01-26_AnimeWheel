@@ -129,6 +129,15 @@ namespace AnimeWheel.Infrastructure
             }
 
             var rows = ReadCsv(text);
+            // A comma in an unweighted title is not evidence of a weight column.
+            if (rows.Count > 0 && !IsParticipantHeader(rows[0]) && Separator(text) == ',' &&
+                !rows.Any(row => row.Fields.Count == 2 &&
+                    decimal.TryParse(row.Fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out _)))
+            {
+                foreach (CsvRow row in rows)
+                    entries.Add(UnweightedTitle(string.Join(",", row.Fields), row.Line));
+                return entries;
+            }
             for (int i = 0; i < rows.Count; i++)
             {
                 CsvRow row = rows[i];
@@ -139,6 +148,25 @@ namespace AnimeWheel.Infrastructure
                 string amount = row.Fields.Count == 2 ? row.Fields[1].Trim() : "";
                 entries.Add(CreateParticipant(row.Fields[0], "", ParticipantWeight(amount, row.Line), $"Строка {row.Line}"));
             }
+            return entries;
+        }
+
+        private static WheelCandidate UnweightedTitle(string line, int number)
+        {
+            int delimiter = line.IndexOf(" # ", StringComparison.Ordinal);
+            string name = delimiter < 0 ? line : line[..delimiter];
+            string adviser = delimiter < 0 ? "" : line[(delimiter + 3)..].Trim();
+            return CreateParticipant(name, adviser, 1, $"Строка {number}");
+        }
+
+        public static List<WheelCandidate> ReadPlainTitles(string text)
+        {
+            var entries = text.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
+                .Select((line, index) => (line, index))
+                .Where(row => !string.IsNullOrWhiteSpace(row.line))
+                .Select(row => UnweightedTitle(row.line.Trim(), row.index + 1)).ToList();
+            if (entries.Count is 0 or > 1000)
+                throw new FormatException("Список должен содержать от 1 до 1000 участников.");
             return entries;
         }
 
@@ -221,7 +249,19 @@ namespace AnimeWheel.Infrastructure
             return output.ToString();
         }
 
-        public static AnimeData ReadCatalog(string text, bool csv, string defaultGroup = "Аниме")
+        public static AnimeData CatalogFromTitles(IEnumerable<WheelCandidate> entries, string group)
+        {
+            var catalog = new AnimeData();
+            foreach (WheelCandidate entry in entries)
+            {
+                var title = new CatalogTitle(entry.Name, entry.Adviser);
+                catalog.Titles.Add(title);
+                catalog.AddToGroup(title, group.Trim());
+            }
+            return catalog;
+        }
+
+        public static AnimeData ReadCatalog(string text, bool csv, string defaultGroup = "Мой список")
         {
             if (!csv)
             {
@@ -236,15 +276,7 @@ namespace AnimeWheel.Infrastructure
             var rows = ReadCsv(text);
             var catalog = new AnimeData();
             if (rows.Count == 0 || !rows[0].Fields.SequenceEqual(CatalogColumns, StringComparer.OrdinalIgnoreCase))
-            {
-                foreach (WheelCandidate entry in ReadParticipants(text, true))
-                {
-                    var title = new CatalogTitle(entry.Name, entry.Adviser);
-                    catalog.Titles.Add(title);
-                    catalog.AddToGroup(title, defaultGroup);
-                }
-                return catalog;
-            }
+                return CatalogFromTitles(ReadParticipants(text, true), defaultGroup);
 
             var groups = new Dictionary<string, CatalogGroup>(StringComparer.Ordinal);
             var packs = new Dictionary<string, TextPack>(StringComparer.Ordinal);

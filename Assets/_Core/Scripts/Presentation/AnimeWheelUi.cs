@@ -15,6 +15,8 @@ namespace AnimeWheel.Presentation
 
         private const float CompactWidth = 870f;
         private const string SampleKey = "AnimeWheel.LayoutSamples";
+        private const string CatalogNameKey = "AnimeWheel.CatalogName";
+        private string catalogName = PlayerPrefs.GetString(CatalogNameKey, "Каталог");
         private readonly VisualElement app;
         private readonly VisualElement navigation;
         private readonly VisualElement mobileHeader;
@@ -199,7 +201,7 @@ namespace AnimeWheel.Presentation
             navigation.Add(Text("Колесо выбора", "brand"));
             AddNavigation("Главная", Screen.Home, "home");
             AddNavigation("Новая сессия", Screen.Session, "add");
-            AddNavigation("База аниме", Screen.Catalog, "catalog");
+            AddNavigation(catalogName, Screen.Catalog, "catalog");
             AddNavigation("История", Screen.History, "history");
             AddNavigation("Музыка", Screen.Music, "music");
             var settings = AddNavigation("Настройки", Screen.Appearance, "settings");
@@ -434,6 +436,20 @@ namespace AnimeWheel.Presentation
         {
             content.AddToClassList("theme-settings");
             Header(content, "Настройки приложения");
+            var catalogCard = Card();
+            catalogCard.Add(Text("Название каталога", "section-title"));
+            TextField caption = Field(catalogName);
+            caption.maxLength = 24;
+            caption.textEdition.placeholder = "Например, Фильмы";
+            catalogCard.Add(caption);
+            catalogCard.Add(Actions(Button("Сохранить название", () =>
+            {
+                catalogName = string.IsNullOrWhiteSpace(caption.value) ? "Каталог" : caption.value.Trim();
+                PlayerPrefs.SetString(CatalogNameKey, catalogName);
+                PlayerPrefs.Save();
+                Render();
+            }, "primary")));
+            content.Add(catalogCard);
             VisualElement themeCard = Card();
             content.Add(themeCard);
             themeCard.Add(Text("Оформление", "section-title"));

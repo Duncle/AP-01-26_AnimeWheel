@@ -248,8 +248,9 @@ namespace AnimeWheel.Presentation
             {
                 foreach (string name in names)
                 {
-                    var label = new Label(name)
+                    var label = new Label(name.Replace('\n', ' ').Replace('\r', ' '))
                     {
+                        enableRichText = false,
                         pickingMode = PickingMode.Ignore
                     };
                     label.AddToClassList("sector-label");
@@ -309,8 +310,8 @@ namespace AnimeWheel.Presentation
         {
             Vector2 center = new(size / 2f, size / 2f);
             float diameter = Mathf.Max(0, size - 30f);
-            float radius = diameter * 0.331f;
-            float width = diameter * 0.296f;
+            float radius = diameter * 0.310f;
+            float width = diameter * 0.266f;
             float height = Mathf.Clamp(size / 8.2f, 25f, 55f);
             for (int i = 0; i < labels.Count; i++)
             {
@@ -319,14 +320,13 @@ namespace AnimeWheel.Presentation
                 float radians = degrees * Mathf.Deg2Rad;
                 var middle = center + new Vector2(Mathf.Cos(radians), Mathf.Sin(radians)) * radius;
                 Label label = labels[i];
-                label.style.display = span < 15f || diameter < 215f ? DisplayStyle.None : DisplayStyle.Flex;
+                label.style.display = span < 15f || diameter < 170f ? DisplayStyle.None : DisplayStyle.Flex;
                 label.style.left = middle.x - width / 2f;
                 label.style.top = middle.y - height / 2f;
                 label.style.width = width;
                 label.style.height = height;
-                label.style.fontSize = Mathf.Clamp(size / 23f, 10f, 23f);
-                float readableAngle = degrees is > 90f and < 270f ? degrees + 180f : degrees;
-                label.style.rotate = new Rotate(new Angle(readableAngle));
+                label.style.fontSize = Mathf.Clamp(diameter / 28f, 10f, 21f);
+                label.style.rotate = new Rotate(new Angle(degrees));
             }
 
             caption.style.display = diameter < 250f ? DisplayStyle.None : DisplayStyle.Flex;

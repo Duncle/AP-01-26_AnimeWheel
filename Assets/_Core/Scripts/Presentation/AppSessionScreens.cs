@@ -604,13 +604,15 @@ namespace AnimeWheel.Presentation
             bool bracket = session.Mode == WheelMode.Tournament;
             var options = session.Options();
             WheelStep last = session.Journal.LastOrDefault(step => step.Seconds > 0);
-            if (landedOptions == null && session.Pending == null && last != null && !randomBusy)
+            if ((!bracket || !session.Active) && landedOptions == null && session.Pending == null && last != null && !randomBusy)
             {
                 landedOptions = WheelAudit.LastLandedOptions(session);
                 if (landedOptions != null)
                     rotation = SectorAngle(landedOptions, last.Choice);
             }
             var sectors = landedOptions ?? options;
+            bool nextMatch = bracket && session.Active && landedOptions != null;
+            bool showingMatch = bracket && session.Active && !nextMatch;
             var layout = Element("wheel-body");
             if (compact && wheelPanelOpen && !streamView)
             {
@@ -619,7 +621,7 @@ namespace AnimeWheel.Presentation
                     wheelPanelOpen = false;
                     RenderPage();
                 }, "gold", "arrow-left"));
-                content.Add(BuildWheelSide(session, options, bracket, elimination));
+                content.Add(BuildWheelSide(session, nextMatch ? sectors : options, bracket, elimination));
                 return;
             }
             var main = Element("wheel-main");
@@ -631,7 +633,8 @@ namespace AnimeWheel.Presentation
                     : session.Interrupted ? "Сессия прервана" : "Сессия завершена", "gold-text", "strong"));
             }
             bool showEliminationLanding = elimination && landedOptions != null && last != null;
-            string title = session.Winner >= 0 && !showEliminationLanding ? session.Candidates[session.Winner].Name
+            string title = showingMatch ? $"Матч {session.NextMatch + 1}"
+                : session.Winner >= 0 && !showEliminationLanding ? session.Candidates[session.Winner].Name
                 : last != null ? session.Candidates[last.Choice].Name
                 : options.Count > 0 ? "Крутка готова" : "Сессия прервана";
             main.Add(Text(title, "wheel-result"));
@@ -639,6 +642,7 @@ namespace AnimeWheel.Presentation
                 : session.Interrupted ? "Сессия прервана"
                 : randomBusy ? "Ожидаем случайные числа"
                 : session.Pending != null ? "Колесо вращается"
+                : showingMatch ? RoundTitle(session.Matches[session.NextMatch])
                 : last != null ? StepAction(session, last)
                 : elimination ? "Выпавший тайтл выбывает"
                 : bracket ? "Выпавший тайтл проходит дальше" : "Выпавший вариант побеждает";
@@ -657,7 +661,7 @@ namespace AnimeWheel.Presentation
             });
             main.Add(slot);
 
-            Button spin = Button("Крутить", StartSpin, "primary");
+            Button spin = Button(nextMatch ? $"К матчу {session.NextMatch + 1}" : "Крутить", StartSpin, "primary");
             spin.AddToClassList("spin");
             spin.AddToClassList("prominent");
             spin.SetEnabled(WheelCanSpin());
@@ -716,7 +720,7 @@ namespace AnimeWheel.Presentation
             }
             layout.Add(main);
             if (!streamView && !compact)
-                layout.Add(BuildWheelSide(session, options, bracket, elimination));
+                layout.Add(BuildWheelSide(session, nextMatch ? sectors : options, bracket, elimination));
             content.Add(layout);
         }
 
@@ -881,6 +885,18 @@ namespace AnimeWheel.Presentation
             if (!WheelCanSpin())
                 return;
             autoSpin?.Pause();
+            if (session.Mode == WheelMode.Tournament && landedOptions != null)
+            {
+                // Preview the next group before requesting or recording another outcome.
+                landedOptions = null;
+                rotation = 0f;
+                wheelSearch = "";
+                wheelTab = 0;
+                if (currentScreen == Screen.Wheel)
+                    RenderPage();
+                ScheduleNextSpin();
+                return;
+            }
             randomBusy = true;
             WheelStep step;
             using (var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token))
@@ -984,7 +1000,7 @@ namespace AnimeWheel.Presentation
             {
                 if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel)
                     StartSpin();
-            }).StartingIn(600);
+            }).StartingIn(CurrentSession.Mode == WheelMode.Tournament ? 1500 : 600);
         }
 
         private void InterruptSession(WheelSession session)

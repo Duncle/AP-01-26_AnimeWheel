@@ -109,7 +109,7 @@ namespace AnimeWheel.Domain
                 throw new ArgumentException("Для этого режима требуется допустимое число участников, максимум 1000.");
             if (snapshot.Any(item => item.Weight < 1 || item.Weight > 1000))
                 throw new ArgumentException("Вес должен быть целым числом от 1 до 1000.");
-            if (groupSize < 2 || groupSize > 16 || minimumSeconds < 0 || maximumSeconds > 300 ||
+            if (groupSize < 2 || groupSize > 16 || minimumSeconds < 0 || maximumSeconds > SpinTimings.Limit(mode) ||
                 maximumSeconds < minimumSeconds || (minimumSeconds == 0 && maximumSeconds != 0) ||
                 timings != null && !timings.Valid())
                 throw new ArgumentException("Проверьте размер группы и длительность крутки.");

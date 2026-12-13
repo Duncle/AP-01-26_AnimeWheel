@@ -37,6 +37,7 @@ namespace AnimeWheel.Presentation
         private string wheelSearch = "";
         private float rotation;
         private WheelGraphic wheelGraphic;
+        private int wheelZoom = 100;
         private IVisualElementScheduledItem spinning;
         private IVisualElementScheduledItem autoSpin;
         private WheelOption[] landedOptions;
@@ -114,11 +115,7 @@ namespace AnimeWheel.Presentation
             }, "primary");
             spin.AddToClassList("prominent");
             quick.Add(spin);
-            quick.Add(Actions(Button("Импорт TXT", () => OpenImport(text =>
-            {
-                Draft = text;
-                RenderPage();
-            }), "flat", "upload"), Button("JSON / CSV", () => OpenWheelTransfer(false), "flat", "download"),
+            quick.Add(Actions(Button("Импортировать файл", () => OpenWheelTransfer(false), "flat", "upload"),
                 Button("Сохранить пак", SaveDraftPack, "flat")));
             quick.Add(error);
             cards.Add(quick);
@@ -233,25 +230,22 @@ namespace AnimeWheel.Presentation
             })));
             bool own = sessionPack == OwnPack;
             bool anime = own ? animeDraft : database.Data.Packs.All(pack => LibraryKey(pack.Name) != LibraryKey(sessionPack));
-            setup.Add(Actions(Button("JSON / CSV", () => OpenWheelTransfer(true), "gold", "download")));
+            setup.Add(Actions(Button("Импортировать файл", () => OpenWheelTransfer(true), "gold", "upload")));
             TextField input = null;
             if (own)
             {
                 input = Field(Draft, true);
                 input.textEdition.placeholder = "Один вариант на строку";
                 setup.Add(input);
-                setup.Add(Actions(Button("Импорт TXT", () => OpenImport(text =>
-                {
-                    Draft = text;
-                    RenderPage();
-                }), "", "upload"), Button("Сохранить пак", SaveDraftPack, "gold")));
-                var asAnime = new Toggle("Сопоставить с каталогом") { value = animeDraft };
+                setup.Add(Text("После названия можно указать советчика через « # ».", "small", "muted"));
+                setup.Add(Actions(Button("Сохранить пак", SaveDraftPack, "gold")));
+                var asAnime = SettingSwitch("Сопоставить с каталогом", animeDraft);
                 asAnime.RegisterValueChangedCallback(evt => { animeDraft = evt.newValue; RenderPage(); });
                 setup.Add(asAnime);
             }
             if (anime)
             {
-                var watched = new Toggle("Включить просмотренные") { value = includeWatched };
+                var watched = SettingSwitch("Включить просмотренные", includeWatched);
                 watched.RegisterValueChangedCallback(evt => { includeWatched = evt.newValue; RenderPage(); });
                 setup.Add(watched);
             }
@@ -264,7 +258,7 @@ namespace AnimeWheel.Presentation
                 sessionMode = Modes[index];
                 RenderPage();
             }));
-            var duration = new Toggle("Своя длительность") { value = customDuration };
+            var duration = SettingSwitch("Своя длительность", customDuration);
             duration.RegisterValueChangedCallback(evt => { customDuration = evt.newValue; RenderPage(); });
             rules.Add(duration);
             if (customDuration)
@@ -285,10 +279,10 @@ namespace AnimeWheel.Presentation
                     })));
             if (!customDuration && sessionMode != NormalMode)
                 rules.Add(Button("Настроить тайминги", () => OpenTimingEditor(sessionMode == TournamentMode), "gold"));
-            var auto = new Toggle("Автопрокрутка") { value = startAutomatic };
+            var auto = SettingSwitch("Автопрокрутка", startAutomatic);
             auto.RegisterValueChangedCallback(evt => startAutomatic = evt.newValue);
             rules.Add(auto);
-            var weighted = new Toggle("Учитывать веса") { value = useWeights };
+            var weighted = SettingSwitch("Учитывать веса", useWeights);
             weighted.RegisterValueChangedCallback(evt => { useWeights = evt.newValue; RenderPage(); });
             rules.Add(weighted);
             primary.Add(rules);
@@ -305,7 +299,7 @@ namespace AnimeWheel.Presentation
             var weightRows = Element();
             overview.Add(weightRows);
             overview.Add(Rule());
-            var external = new Toggle("Использовать RANDOM.ORG") { value = useExternalRandom };
+            var external = SettingSwitch("Использовать RANDOM.ORG", useExternalRandom);
             external.RegisterValueChangedCallback(evt => useExternalRandom = evt.newValue);
             overview.Add(external);
             AddRandomStatus(overview);
@@ -317,7 +311,7 @@ namespace AnimeWheel.Presentation
                 if (entries.Count < (mode == WheelMode.Ordinary ? 1 : 2) || entries.Count > 1000)
                     error.text = "Проверьте число допущенных участников. Максимум 1000.";
                 else if (!ReadDuration(out int min, out int max))
-                    error.text = "Введите диапазон от 1 до 300 секунд.";
+                    error.text = $"Введите диапазон от 1 до {SpinTimings.Limit(mode)} секунд.";
                 else if (entries.Any(item => item.Weight < 1 || item.Weight > 1000))
                     error.text = "Вес должен быть целым числом от 1 до 1000.";
                 else
@@ -395,7 +389,7 @@ namespace AnimeWheel.Presentation
         {
             min = max = 0;
             return !customDuration || (int.TryParse(minimumSeconds, out min) && int.TryParse(maximumSeconds, out max) &&
-                min >= 1 && max >= min && max <= 300);
+                min >= 1 && max >= min && max <= SpinTimings.Limit((WheelMode)Array.IndexOf(Modes, sessionMode)));
         }
 
         private List<WheelCandidate> DraftCandidates(bool anime)
@@ -564,6 +558,7 @@ namespace AnimeWheel.Presentation
             autoSpin?.Pause();
             spinning = autoSpin = null;
             displayedSessionId = session.Id;
+            wheelZoom = 100;
             landedOptions = null;
             automatic = false;
             wheelSearch = "";
@@ -653,14 +648,25 @@ namespace AnimeWheel.Presentation
             graphic.SetAngle(rotation);
             var slot = Element("wheel-slot");
             slot.Add(graphic);
-            slot.RegisterCallback<GeometryChangedEvent>(evt =>
+            slot.RegisterCallback<GeometryChangedEvent>(_ => FitWheel());
+            void FitWheel()
             {
-                float diameter = Mathf.Floor(Mathf.Min(evt.newRect.width, evt.newRect.height));
+                var bounds = slot.contentRect;
+                float fit = Mathf.Min(bounds.width, bounds.height);
+                float diameter = Mathf.Floor(fit * (bracket ? wheelZoom / 100f : 1f));
                 graphic.style.width = diameter;
                 graphic.style.height = diameter;
-            });
+                // Keep the pointer visible when magnifying the top of the wheel.
+                graphic.style.left = (bounds.width - diameter) / 2f;
+                graphic.style.top = Mathf.Max(0, (bounds.height - diameter) / 2f);
+            }
             main.Add(slot);
 
+            bool split = !streamView && !compact;
+            var controls = split ? Element("wheel-controls") : main;
+            var column = Element("wheel-column");
+            if (split)
+                column.Add(controls);
             Button spin = Button(nextMatch ? $"К матчу {session.NextMatch + 1}" : "Крутить", StartSpin, "primary");
             spin.AddToClassList("spin");
             spin.AddToClassList("prominent");
@@ -677,28 +683,50 @@ namespace AnimeWheel.Presentation
                 RenderPage();
             });
             if (session.Active)
-                main.Add(Actions(spin, skip, pause));
+            {
+                var actions = Actions(spin, skip, pause);
+                var duration = Text($"Длительность {DurationName(session.Duration())}", "muted", "small", "only-desktop");
+                if (split)
+                {
+                    actions.AddToClassList("panel");
+                    actions.AddToClassList("edge");
+                    actions.AddToClassList("spin-bar");
+                    duration.AddToClassList("duration");
+                    duration.AddToClassList("edge");
+                    actions.Add(duration);
+                }
+                controls.Add(actions);
+                if (!split)
+                    controls.Add(duration);
+            }
             if (randomBusy && randomRequest != null)
-                main.Add(Button("Продолжить локально", randomRequest.Cancel, "gold"));
-            Label duration = Text(session.Active ? $"Длительность {DurationName(session.Duration())}" : "", "muted", "small");
-            duration.AddToClassList("only-desktop");
-            main.Add(duration);
+                controls.Add(Button("Продолжить локально", randomRequest.Cancel, "gold"));
+            if (split)
+                column.Add(BuildWheelSide(session, nextMatch ? sectors : options, bracket, elimination));
             var mobileActions = Actions(
                 Button("Участники", () => SelectWheelTab(0, true), "", "people"),
                 Button("Журнал", () => SelectWheelTab(2, true), "", "journal"));
             mobileActions.AddToClassList("wheel-quick-actions");
             if (!streamView)
                 main.Add(mobileActions);
-            if (!streamView)
+            if (!streamView || bracket)
             {
                 var secondary = Actions();
                 secondary.AddToClassList("wheel-secondary");
                 if (bracket)
-                    secondary.Add(Button("Сетка", () => OpenBracket(Screen.Wheel), "gold", "grid"));
-                if (session.Active && !randomBusy)
+                {
+                    secondary.Add(ZoomControls(slot, wheelZoom, 60, 200, (value, _) =>
+                    {
+                        wheelZoom = value;
+                        FitWheel();
+                    }));
+                    if (compact && !streamView)
+                        secondary.Add(Button("Сетка", () => OpenBracket(Screen.Wheel), "gold", "grid"));
+                }
+                if (!streamView && session.Active && !randomBusy)
                     secondary.Add(Button("Завершить сессию", () => InterruptSession(session), "flat"));
                 if (secondary.childCount > 0)
-                    main.Add(secondary);
+                    (split ? column : main).Add(secondary);
             }
             if (session.Winner >= 0)
             {
@@ -716,11 +744,11 @@ namespace AnimeWheel.Presentation
                 CatalogTitle titleEntry = catalogTitles.Find(item => item.Id == winner.Id);
                 if (titleEntry != null)
                     result.Add(Button("Начать смотреть", () => StartLibraryWinner(titleEntry), "", "play"));
-                main.Add(result);
+                (split ? column : main).Add(result);
             }
             layout.Add(main);
-            if (!streamView && !compact)
-                layout.Add(BuildWheelSide(session, nextMatch ? sectors : options, bracket, elimination));
+            if (split)
+                layout.Add(column);
             content.Add(layout);
         }
 
@@ -736,19 +764,20 @@ namespace AnimeWheel.Presentation
         {
             var side = Card("wheel-side");
             side.Add(Tabs(new[] { "Участники", bracket ? "Сетка" : "Прогресс", "Журнал" }, wheelTab,
-                index =>
-                {
-                    if (index == 1 && bracket)
-                        OpenBracket(Screen.Wheel);
-                    else
-                        SelectWheelTab(index);
-                }));
+                index => SelectWheelTab(index)));
+            if (bracket && wheelTab == 1)
+            {
+                var embedded = Element("inline-bracket");
+                side.Add(embedded);
+                BuildStoredBracket(embedded, session, true);
+                return side;
+            }
             if (wheelTab != 0)
             {
                 side.Add(Text(wheelTab == 1 ? $"{session.Remaining} из {session.Candidates.Count} осталось" : "Результаты круток", "section-title"));
                 if (wheelTab == 1 && elimination)
                 {
-                    var toggle = new Toggle("Показать выбывших") { value = showEliminated };
+                    var toggle = SettingSwitch("Показать выбывших", showEliminated);
                     var progressRows = new ScrollView();
                     progressRows.AddToClassList("wheel-list");
                     side.Add(toggle);
@@ -849,6 +878,8 @@ namespace AnimeWheel.Presentation
 
         private void SelectWheelTab(int index, bool mobileAction = false)
         {
+            if (index == 1 && CurrentSession?.Mode == WheelMode.Tournament)
+                SelectCurrentMatch(CurrentSession);
             wheelPanelOpen = compact && (mobileAction || wheelPanelOpen);
             wheelTab = index;
             RenderPage();
@@ -891,7 +922,8 @@ namespace AnimeWheel.Presentation
                 landedOptions = null;
                 rotation = 0f;
                 wheelSearch = "";
-                wheelTab = 0;
+                if (wheelTab == 1)
+                    SelectCurrentMatch(session);
                 if (currentScreen == Screen.Wheel)
                     RenderPage();
                 ScheduleNextSpin();
@@ -937,13 +969,33 @@ namespace AnimeWheel.Presentation
             landedOptions = null;
             float initial = Mathf.Repeat(rotation, 360f);
             float target = SectorAngle(session.Options(), step.Choice);
-            float landing = initial + 1080f + Mathf.Repeat(target - initial, 360f);
-            float started = Time.unscaledTime;
+            // Only the presentation varies. The recorded choice determines the landing.
+            double ramp = UnityEngine.Random.Range(0.10f, 0.15f);
+            double power = UnityEngine.Random.Range(1.35f, 2.8f);
+            double blend = UnityEngine.Random.value;
+            double area = ramp / 2 + (1 - ramp) * (blend / (power + 1) + (1 - blend) / 2);
+            double turns = Math.Max(3, Math.Round(step.Seconds * area * 1.8));
+            double travel = turns * 360 + Mathf.Repeat(target - initial, 360f);
+            double started = Time.unscaledTimeAsDouble;
             RenderPage();
             spinning = app.schedule.Execute(() =>
             {
-                float progress = Mathf.Clamp01((Time.unscaledTime - started) / step.Seconds);
-                rotation = Mathf.Lerp(initial, landing, 1f - Mathf.Pow(1f - progress, 3f));
+                double progress = Math.Min(1, (Time.unscaledTimeAsDouble - started) / step.Seconds);
+                double distance;
+                if (progress < ramp)
+                {
+                    double t = progress / ramp;
+                    distance = ramp * (t - Math.Sin(Math.PI * t) / Math.PI) / 2;
+                }
+                else
+                {
+                    // Integrate a mix of power and cosine braking curves from peak speed to zero.
+                    double t = (progress - ramp) / (1 - ramp);
+                    double polynomial = (1 - Math.Pow(1 - t, power + 1)) / (power + 1);
+                    double cosine = (t + Math.Sin(Math.PI * t) / Math.PI) / 2;
+                    distance = ramp / 2 + (1 - ramp) * (blend * polynomial + (1 - blend) * cosine);
+                }
+                rotation = (float)((initial + travel * distance / area) % 360);
                 if (currentScreen == Screen.Wheel)
                     wheelGraphic?.SetAngle(rotation);
                 if (progress >= 1f)

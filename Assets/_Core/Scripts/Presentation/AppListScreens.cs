@@ -302,7 +302,8 @@ namespace AnimeWheel.Presentation
 
         private void OpenWheelTransfer(bool session)
         {
-            VisualElement dialog = Dialog("Список колеса");
+            VisualElement dialog = Dialog("Импортировать файл");
+            dialog.Add(Text("TXT, CSV или JSON", "muted"));
             List<WheelCandidate> entries = session ? EligibleEntries(out _, out _, out _) : DraftCandidates(false);
             if (entries.Count > 0 && entries.Count <= 1000 && entries.All(item => item.Weight is >= 1 and <= 1000))
             {
@@ -419,13 +420,13 @@ namespace AnimeWheel.Presentation
             field.isReadOnly = true;
             dialog.Add(field);
             Label status = Text("", "muted");
-            var actions = Actions(Button("Копировать", () =>
+            var copy = Button("Копировать", () =>
             {
                 GUIUtility.systemCopyBuffer = content;
                 status.text = "Скопировано";
-            }, "gold"));
-            if (files.IsAvailable)
-                actions.Add(Button("Сохранить файл", () =>
+            }, "gold");
+            var actions = files.IsAvailable
+                ? Actions(copy, Button("Сохранить файл", () =>
                 {
                     try
                     {
@@ -440,7 +441,8 @@ namespace AnimeWheel.Presentation
                         status.AddToClassList("error-text");
                     }
                     themes.Apply(status);
-                }, "primary", "download"));
+                }, "primary", "download"))
+                : Actions(copy);
             dialog.Add(actions);
             dialog.Add(status);
             themes.Apply(dialog);

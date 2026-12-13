@@ -215,6 +215,13 @@ namespace AnimeWheel.Presentation
             }
 
             element.style.color = ink;
+            if (element.ClassListContains("switch-knob"))
+                element.style.backgroundColor = this[element.ClassListContains("on") ? Role.OnAccent : Role.Text];
+            // USS supplies the default. Runtime palettes need the per-field override in Unity 6.
+#pragma warning disable CS0618
+            if (element is TextField field)
+                field.textSelection.cursorColor = this[Role.Gold];
+#pragma warning restore CS0618
             if (element is ThemeIcon or BracketGraphic)
                 element.MarkDirtyRepaint();
 

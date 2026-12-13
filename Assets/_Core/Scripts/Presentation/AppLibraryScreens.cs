@@ -639,12 +639,10 @@ namespace AnimeWheel.Presentation
             dialog.Add(source);
             dialog.Add(preview);
             dialog.Add(summary);
-            VisualElement actions = Actions();
-            actions.AddToClassList("library-import-footer");
             Button cancel = Button("Отмена", CloseOverlay);
             cancel.AddToClassList("only-desktop");
-            actions.Add(cancel);
-            actions.Add(apply);
+            VisualElement actions = Actions(cancel, apply);
+            actions.AddToClassList("library-import-footer");
             dialog.Add(actions);
             input.RegisterValueChangedCallback(_ => RefreshPreview());
             dialog.RegisterCallback<GeometryChangedEvent>(_ =>

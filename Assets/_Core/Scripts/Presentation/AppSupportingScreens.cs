@@ -393,6 +393,48 @@ namespace AnimeWheel.Presentation
 
         private static string Clock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";
 
+        private VisualElement ZoomControls(VisualElement viewport, int percent, int minimum, int maximum,
+            Action<int, Vector2> apply)
+        {
+            var row = Row("zoom-controls");
+            var minus = Button("−", null, description: "Отдалить");
+            var reset = Button($"{percent}%", null, description: "Вернуть 100%");
+            var plus = Button("+", null, description: "Приблизить");
+            minus.clicked += () => Change(percent - 10, viewport.contentRect.center);
+            reset.clicked += () => Change(100, viewport.contentRect.center);
+            plus.clicked += () => Change(percent + 10, viewport.contentRect.center);
+            reset.AddToClassList("zoom-reset");
+            row.Add(minus);
+            row.Add(reset);
+            row.Add(plus);
+            UpdateLimits();
+            viewport.RegisterCallback<WheelEvent>(evt =>
+            {
+                if (evt.delta.y == 0)
+                    return;
+                Change(percent + (evt.delta.y < 0 ? 10 : -10), evt.localMousePosition);
+                evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
+            return row;
+
+            void Change(int value, Vector2 anchor)
+            {
+                value = Mathf.Clamp(value, minimum, maximum);
+                if (value == percent)
+                    return;
+                percent = value;
+                reset.Q<Label>().text = $"{percent}%";
+                UpdateLimits();
+                apply(percent, anchor);
+            }
+
+            void UpdateLimits()
+            {
+                minus.SetEnabled(percent > minimum);
+                plus.SetEnabled(percent < maximum);
+            }
+        }
+
         private static ScrollView BracketCanvas()
         {
             var scroll = new ScrollView(ScrollViewMode.VerticalAndHorizontal);
@@ -683,12 +725,14 @@ namespace AnimeWheel.Presentation
             return quarters;
         }
 
-        private void BuildStoredBracket(VisualElement content, WheelSession session)
+        private void BuildStoredBracket(VisualElement content, WheelSession session, bool embedded = false)
         {
+            bool compact = this.compact && !embedded;
             content.AddToClassList("bracket-page");
-            Header(content, compact ? "Сетка" : $"Сетка · {session.Pack}", Button(
-                bracketOrigin == Screen.History ? "К истории" : "К колесу",
-                () => Navigate(bracketOrigin), "primary", "arrow-left"));
+            if (!embedded)
+                Header(content, compact ? "Сетка" : $"Сетка · {session.Pack}", Button(
+                    bracketOrigin == Screen.History ? "К истории" : "К колесу",
+                    () => Navigate(bracketOrigin), "primary", "arrow-left"));
 
             var layout = Element("bracket-layout");
             VisualElement canvas = compact ? Element("bracket-compact") : BracketCanvas();
@@ -701,7 +745,7 @@ namespace AnimeWheel.Presentation
             var detail = Card("bracket-detail");
             if (compact)
                 layout.Add(detail);
-            else
+            else if (!embedded)
             {
                 var details = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
                 details.AddToClassList("match-details-scroll");
@@ -712,7 +756,12 @@ namespace AnimeWheel.Presentation
             var rounds = session.Matches.GroupBy(match => match.Round).ToArray();
             int[] quarters = BracketQuarters(session);
             int current = session.Active ? session.NextMatch : -1;
+            var extent = Element("bracket-extent");
+            BracketGraphic diagram = null;
+            Vector2 diagramSize = default;
             var toolbar = Element("toolbar");
+            if (embedded)
+                toolbar.Add(Button("", () => OpenBracket(Screen.Wheel), "gold", "fullscreen", "Развернуть сетку"));
             toolbar.Add(Search("Тайтл или советчик", bracketSearch, value =>
             {
                 bracketSearch = value;
@@ -728,10 +777,24 @@ namespace AnimeWheel.Presentation
                     if (compact)
                         ScrollToMatch();
                 }, "primary"));
-            if (!compact)
+            if (canvas is ScrollView scroll)
             {
-                toolbar.Add(Button("−", () => Zoom(-0.15f)));
-                toolbar.Add(Button("+", () => Zoom(0.15f)));
+                Vector2? pendingOffset = null;
+                extent.RegisterCallback<GeometryChangedEvent>(_ =>
+                {
+                    if (pendingOffset is Vector2 offset)
+                        scroll.scrollOffset = offset;
+                    pendingOffset = null;
+                });
+                toolbar.Add(ZoomControls(scroll.contentViewport, Mathf.RoundToInt(bracketZoom * 100), 30, 200,
+                    (percent, anchor) =>
+                    {
+                        float scale = percent / 100f;
+                        if (extent.parent != null)
+                            pendingOffset = ((pendingOffset ?? scroll.scrollOffset) + anchor) * (scale / bracketZoom) - anchor;
+                        bracketZoom = scale;
+                        ScaleDiagram();
+                    }));
             }
             content.Add(toolbar);
             if (compact)
@@ -756,18 +819,18 @@ namespace AnimeWheel.Presentation
             if (!compact && selectedMatch > 0)
                 ScrollToMatch();
 
-            void Zoom(float change)
+            void ScaleDiagram()
             {
-                bracketZoom = Mathf.Clamp(bracketZoom + change, 0.7f, 1.6f);
-                Refresh();
-                ScrollToMatch();
+                extent.style.width = diagramSize.x * bracketZoom;
+                extent.style.height = diagramSize.y * bracketZoom;
+                diagram.style.scale = new Scale(new Vector3(bracketZoom, bracketZoom, 1));
             }
 
             void Refresh()
             {
                 canvas.Clear();
                 detail.Clear();
-                if (selectedMatch > 0 && selectedMatch <= session.Matches.Count)
+                if (!embedded && selectedMatch > 0 && selectedMatch <= session.Matches.Count)
                 {
                     int index = selectedMatch - 1;
                     WheelMatch match = session.Matches[index];
@@ -796,7 +859,8 @@ namespace AnimeWheel.Presentation
                 const float stride = 258;
                 const float width = 226;
                 int finalRound = rounds.Length - 1;
-                graph.style.width = (2 * finalRound * stride + width + 24) * bracketZoom;
+                float diagramWidth = 2 * finalRound * stride + width + 24;
+                graph.style.width = diagramWidth;
                 var positions = new Dictionary<int, Vector2>();
                 var heights = new float[4];
                 var centers = new float[quarters.Length];
@@ -871,11 +935,11 @@ namespace AnimeWheel.Presentation
                         float x = 12 + column * stride;
                         Place(card, x, y);
                         positions.Add(i, new Vector2(x, centers[i]));
-                        card.style.height = CardHeight(match) * bracketZoom;
-                        card.style.paddingTop = 5 * bracketZoom;
-                        card.style.paddingBottom = 5 * bracketZoom;
+                        card.style.height = CardHeight(match);
+                        card.style.paddingTop = 5;
+                        card.style.paddingBottom = 5;
                         foreach (Label label in card.Query<Label>().ToList())
-                            label.style.fontSize = (label.ClassListContains("chip") ? 10 : 13) * bracketZoom;
+                            label.style.fontSize = label.ClassListContains("chip") ? 10 : 13;
                         graph.Add(card);
                     }
                 }
@@ -892,13 +956,18 @@ namespace AnimeWheel.Presentation
                                 start.x += width;
                             else
                                 end.x += width;
-                            graph.Connect(start * bracketZoom, end * bracketZoom);
+                            graph.Connect(start, end);
                         }
                     }
-                    graph.style.height = 2 * half * bracketZoom;
+                    graph.style.height = 2 * half;
+                    diagram = graph;
+                    diagramSize = new Vector2(diagramWidth, 2 * half);
+                    extent.Clear();
                     if (positions.Count > 0)
                     {
-                        canvas.Add(graph);
+                        extent.Add(graph);
+                        ScaleDiagram();
+                        canvas.Add(extent);
                         if (bracketSearch.Length != 0 && !positions.ContainsKey(selectedMatch - 1) &&
                             canvas is ScrollView viewport)
                         {
@@ -914,9 +983,9 @@ namespace AnimeWheel.Presentation
                 void Place(VisualElement element, float x, float y)
                 {
                     element.style.position = Position.Absolute;
-                    element.style.left = x * bracketZoom;
-                    element.style.top = y * bracketZoom;
-                    element.style.width = width * bracketZoom;
+                    element.style.left = x;
+                    element.style.top = y;
+                    element.style.width = width;
                 }
             }
 

@@ -246,10 +246,16 @@ namespace AnimeWheel.Presentation
             bracketOrigin = origin;
             var session = origin == Screen.History ? historySelection?.Wheel : CurrentSession;
             bracketSessionId = session?.Id;
+            if (origin != Screen.Wheel || wheelTab != 1)
+                SelectCurrentMatch(session);
+            Navigate(Screen.Bracket);
+        }
+
+        private void SelectCurrentMatch(AnimeWheel.Domain.WheelSession session)
+        {
             selectedMatch = session == null ? 18 : Mathf.Min(session.NextMatch + 1, session.Matches.Count);
             roundIndex = selectedMatch > 0 && session != null ? session.Matches[selectedMatch - 1].Round : 0;
             bracketSearch = "";
-            Navigate(Screen.Bracket);
         }
 
         private VisualElement Dialog(string title)
@@ -341,11 +347,40 @@ namespace AnimeWheel.Presentation
             return header;
         }
 
+        private Toggle SettingSwitch(string title, bool enabled = false)
+        {
+            var toggle = new Toggle { value = enabled };
+            toggle.AddToClassList("setting-switch");
+            var name = Text(title, "grow");
+            var state = Text("", "small", "switch-state");
+            var track = Element("switch-track", "edge");
+            var knob = Element("switch-knob");
+            track.Add(knob);
+            toggle.Add(name);
+            toggle.Add(state);
+            toggle.Add(track);
+            toggle.RegisterValueChangedCallback(evt => Update(evt.newValue));
+            Update(enabled);
+            return toggle;
+
+            void Update(bool on)
+            {
+                state.text = on ? "Вкл." : "Выкл.";
+                state.EnableInClassList("gold-text", on);
+                state.EnableInClassList("muted", !on);
+                track.EnableInClassList("check-fill", on);
+                track.EnableInClassList("raised", !on);
+                knob.EnableInClassList("on", on);
+                themes.Apply(toggle);
+            }
+        }
+
         private static TextField Field(string value = "", bool multiline = false)
         {
             if (value == null)
                 value = string.Empty;
             var field = new TextField { multiline = multiline, value = value };
+            field.textEdition.hidePlaceholderOnFocus = true;
             if (multiline)
                 field.verticalScrollerVisibility = ScrollerVisibility.Auto;
             field.AddToClassList("field");
@@ -558,8 +593,7 @@ namespace AnimeWheel.Presentation
             active.focusable = false;
             preview.Add(Actions(active));
 
-            var examples = new Toggle("Демонстрационные данные") { value = showSamples };
-            examples.AddToClassList("toggle");
+            var examples = SettingSwitch("Демонстрационные данные", showSamples);
             examples.RegisterValueChangedCallback(evt =>
             {
                 showSamples = evt.newValue;

@@ -47,7 +47,7 @@ namespace AnimeWheel.Presentation
                     edited.Elimination = edited.Elimination.OrderByDescending(rule => rule.From).ToList();
                 if (!edited.Valid())
                 {
-                    message.text = tournament ? "Укажите диапазоны от 1 до 300 секунд."
+                    message.text = tournament ? $"Укажите диапазоны от 1 до {SpinTimings.Limit(WheelMode.Tournament)} секунд."
                         : "Пороги должны различаться и начинаться с 2. К финалу обе границы времени могут только расти.";
                     return;
                 }

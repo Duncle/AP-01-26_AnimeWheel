@@ -310,8 +310,8 @@ namespace AnimeWheel.Presentation
         {
             Vector2 center = new(size / 2f, size / 2f);
             float diameter = Mathf.Max(0, size - 30f);
-            float radius = diameter * 0.310f;
-            float width = diameter * 0.266f;
+            float radius = diameter * 0.325f;
+            float width = diameter * 0.292f;
             float height = Mathf.Clamp(size / 8.2f, 25f, 55f);
             for (int i = 0; i < labels.Count; i++)
             {
@@ -325,7 +325,7 @@ namespace AnimeWheel.Presentation
                 label.style.top = middle.y - height / 2f;
                 label.style.width = width;
                 label.style.height = height;
-                label.style.fontSize = Mathf.Clamp(diameter / 28f, 10f, 21f);
+                label.style.fontSize = Mathf.Clamp(diameter / 32f, 10f, 18f);
                 label.style.rotate = new Rotate(new Angle(degrees));
             }
 

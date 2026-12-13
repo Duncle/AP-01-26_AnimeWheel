@@ -39,7 +39,7 @@ namespace AnimeWheel.Presentation
                 var existing = database.Data.Sessions.Find(item => item.Id == session.Id);
                 return existing != null && !BackupExchange.SameSession(existing, session);
             }).ToArray();
-            var replace = new Toggle("Заменить конфликтующие журналы");
+            var replace = SettingSwitch("Заменить конфликтующие журналы");
             if (conflicts.Length > 0)
             {
                 dialog.Add(Text("Сессии с разными журналами", "card-title"));

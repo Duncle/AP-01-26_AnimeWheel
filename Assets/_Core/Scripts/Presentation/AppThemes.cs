@@ -214,6 +214,13 @@ namespace AnimeWheel.Presentation
                 ink = this[Role.OnAccent];
             }
 
+            if (element.ClassListContains("battle-status"))
+            {
+                element.style.backgroundColor = this[Role.Gold];
+                ink = this[Role.OnAccent];
+            }
+            if (element.ClassListContains("selected-match"))
+                SetBorder(element, this[Role.Accent]);
             element.style.color = ink;
             if (element.ClassListContains("switch-knob"))
                 element.style.backgroundColor = this[element.ClassListContains("on") ? Role.OnAccent : Role.Text];

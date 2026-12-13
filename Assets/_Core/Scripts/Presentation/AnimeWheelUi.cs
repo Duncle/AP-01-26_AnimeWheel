@@ -148,7 +148,6 @@ namespace AnimeWheel.Presentation
         private void Render(bool resetScroll = false)
         {
             app.EnableInClassList("compact", compact);
-            app.EnableInClassList("wide-home", !compact && currentScreen == Screen.Home);
             app.EnableInClassList("stream-view", streamView);
             BuildNavigation();
             RenderPage(resetScroll);

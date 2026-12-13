@@ -400,9 +400,11 @@ namespace AnimeWheel.Presentation
             pen.Stroke();
         }
 
-        private Color SectorColor(int index)
+        private Color SectorColor(int index) => SectorColor(theme, index, names.Count);
+
+        internal static Color SectorColor(AppThemes theme, int index, int count)
         {
-            float phase = names.Count > 50 ? index * 0.618034f : index / Mathf.Max(1f, names.Count);
+            float phase = count > 50 ? index * 0.618034f : index / Mathf.Max(1f, count);
             float range = Mathf.Repeat(phase, 1f) * 6f;
             int current = Mathf.FloorToInt(range);
             return Color.Lerp(theme[Role.Wheel1 + current], theme[Role.Wheel1 + (current + 1) % 6], range - current);
@@ -413,6 +415,73 @@ namespace AnimeWheel.Presentation
             center = contentRect.center;
             radius = Mathf.Min(contentRect.width, contentRect.height) / 2f - 15f;
             return radius > 0;
+        }
+    }
+
+    internal sealed class MatchHighlight : VisualElement
+    {
+        public MatchHighlight(AppThemes theme, bool selected, bool current)
+        {
+            pickingMode = PickingMode.Ignore;
+            generateVisualContent += context =>
+            {
+                var pen = context.painter2D;
+                float w = contentRect.width, h = contentRect.height;
+                if (w < 20 || h < 20)
+                    return;
+                Color gold = theme[Role.Gold], accent = theme[Role.Accent];
+                float time = Time.unscaledTime;
+                if (current)
+                {
+                    Outline(13, gold * new Color(1, 1, 1, 0.10f));
+                    Outline(7, gold * new Color(1, 1, 1, 0.22f));
+                    Outline(2, gold);
+                    for (int i = 0; i < 32; i++)
+                    {
+                        float phase = Mathf.Repeat(time * 0.55f + i * 0.618f, 1);
+                        float along = Mathf.Repeat(i * 0.371f + time * 0.03f, 1);
+                        float d = 3 + phase * 7;
+                        Vector2 p = (i % 4) switch
+                        {
+                            0 => new Vector2(w * along, -d),
+                            1 => new Vector2(w + d, h * along),
+                            2 => new Vector2(w * (1 - along), h + d),
+                            _ => new Vector2(-d, h * (1 - along))
+                        };
+                        pen.fillColor = gold;
+                        pen.BeginPath();
+                        pen.Arc(p, 1.65f * Mathf.Sin(Mathf.PI * phase) + 0.1f, 0, 360);
+                        pen.Fill();
+                    }
+                }
+                if (selected)
+                {
+                    Outline(current ? 3 : 5, accent);
+                    pen.fillColor = accent;
+                    pen.BeginPath();
+                    pen.MoveTo(new Vector2(w, h / 2 - 10));
+                    pen.LineTo(new Vector2(w + 13, h / 2));
+                    pen.LineTo(new Vector2(w, h / 2 + 10));
+                    pen.ClosePath();
+                    pen.Fill();
+                }
+
+                void Outline(float width, Color color)
+                {
+                    pen.lineWidth = width;
+                    pen.strokeColor = color;
+                    pen.BeginPath();
+                    pen.MoveTo(new Vector2(9, 0));
+                    pen.ArcTo(new Vector2(w, 0), new Vector2(w, h), 9);
+                    pen.ArcTo(new Vector2(w, h), new Vector2(0, h), 9);
+                    pen.ArcTo(new Vector2(0, h), Vector2.zero, 9);
+                    pen.ArcTo(Vector2.zero, new Vector2(w, 0), 9);
+                    pen.ClosePath();
+                    pen.Stroke();
+                }
+            };
+            if (current)
+                schedule.Execute(MarkDirtyRepaint).Every(50);
         }
     }
 

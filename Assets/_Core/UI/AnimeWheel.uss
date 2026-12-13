@@ -93,9 +93,6 @@
 .switch-knob.on { align-self: flex-end; }
 .setting-switch:focus .switch-track { border-width: 2px; padding: 2px; }
 .hidden, .only-mobile { display: none; }
-.wide-home .mobile-header { display: flex; padding: 9px 17px; border-bottom-width: 1px; }
-.wide-home .mobile-header .brand { margin: 0; font-size: 30px; -unity-text-align: middle-left; }
-.wide-home .navigation .brand { display: none; }
 
 .home-active { min-height: 117px; flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .home-active .section-title { font-size: 28px; }
@@ -197,8 +194,23 @@
 .zoom-controls > .zoom-reset { min-width: 64px; margin: 0 6px; }
 .compact .zoom-controls > .button { min-width: 32px; min-height: 32px; padding: 3px; }
 .compact .zoom-controls > .zoom-reset { min-width: 46px; margin: 0 4px; }
-.bracket-extent { overflow: hidden; flex-shrink: 0; }
-.bracket-extent > .bracket-graphic { position: absolute; top: 0; left: 0; transform-origin: 0% 0%; }
+.bracket-scroll { overflow: hidden; }
+.bracket-scroll > .bracket-graphic { position: absolute; top: 0; left: 0; transform-origin: 0% 0%; }
+.battle-detail { position: absolute; right: 4px; top: 4px; bottom: 4px; width: 56%; min-width: 325px; max-width: 470px; padding: 8px 10px; }
+.inline-bracket .battle-detail { max-width: 98%; }
+.battle-meta { margin-bottom: 8px; }
+.battle-table { border-width: 1px; border-radius: 9px; overflow: hidden; }
+.battle-row { padding: 7px 5px; border-width: 1px; border-radius: 7px; margin: 2px; }
+.battle-row.gold-edge { border-width: 2px; }
+.battle-dot { width: 16px; height: 16px; border-radius: 8px; flex-shrink: 0; margin-right: 6px; }
+.battle-identity { flex-grow: 1; flex-basis: 0; min-width: 0; }
+.battle-identity > .button { margin-top: 4px; align-self: flex-start; }
+.battle-value { width: 72px; flex-shrink: 0; font-size: 13px; -unity-text-align: middle-center; }
+.battle-link { margin: 8px 0; }
+.compact .battle-value { width: 60px; font-size: 11px; }
+.compact .battle-detail { min-width: 0; width: 97%; }
+.wheel-side .table-head > .text { font-size: 13px; -unity-text-align: middle-center; }
+.wheel-side .table-head > .strong { -unity-text-align: middle-left; }
 .bracket-detail > .button { margin-top: 10px; }
 .bracket-scroll { flex-grow: 1; flex-basis: 0; min-width: 0; min-height: 0; border-width: 1px; border-radius: 10px; }
 .match-details-scroll { width: 250px; flex-grow: 0; flex-shrink: 0; }

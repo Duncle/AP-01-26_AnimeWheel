@@ -623,7 +623,7 @@ namespace AnimeWheel.Presentation
             if (streamView)
             {
                 string round = bracket && session.NextMatch < session.Matches.Count
-                    ? $" · {RoundTitle(session.Matches[session.NextMatch])}" : "";
+                    ? $" · {RoundTitle(session, session.Matches[session.NextMatch])}" : "";
                 main.Add(Text(session.Active ? $"Осталось {session.Remaining} из {session.Candidates.Count}{round}"
                     : session.Interrupted ? "Сессия прервана" : "Сессия завершена", "gold-text", "strong"));
             }
@@ -637,7 +637,7 @@ namespace AnimeWheel.Presentation
                 : session.Interrupted ? "Сессия прервана"
                 : randomBusy ? "Ожидаем случайные числа"
                 : session.Pending != null ? "Колесо вращается"
-                : showingMatch ? RoundTitle(session.Matches[session.NextMatch])
+                : showingMatch ? RoundTitle(session, session.Matches[session.NextMatch])
                 : last != null ? StepAction(session, last)
                 : elimination ? "Выпавший тайтл выбывает"
                 : bracket ? "Выпавший тайтл проходит дальше" : "Выпавший вариант побеждает";
@@ -816,7 +816,7 @@ namespace AnimeWheel.Presentation
             bool twoChances = bracket || elimination;
             var results = Element("table", "edge", "wheel-list");
             var header = elimination ? TableRow("Тайтл", "Выбыть сейчас", "Победить")
-                : bracket ? TableRow("Тайтл", "Матч", "Чемпион") : TableRow("Тайтл", "Победить");
+                : bracket ? TableRow("Тайтл", "Победа в матче", "Победа в турнире") : TableRow("Тайтл", "Победить");
             header.AddToClassList("table-head");
             header.AddToClassList("raised");
             List<WheelOption> visible = new();

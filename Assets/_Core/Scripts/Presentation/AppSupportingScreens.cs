@@ -667,7 +667,7 @@ namespace AnimeWheel.Presentation
             card.AddToClassList("panel");
             if (match.Id == 18)
                 card.AddToClassList("gold-edge");
-            if (match.Id == selectedMatch)
+            if (match.Id != 18 && match.Id == selectedMatch)
                 card.AddToClassList("selected-match");
             var title = Row("between");
             title.Add(Text($"Матч {match.Id}", "card-title"));
@@ -923,7 +923,7 @@ namespace AnimeWheel.Presentation
                     card.name = $"match-{i + 1}";
                     card.AddToClassList("match");
                     card.AddToClassList("panel");
-                    bool selected = i + 1 == selectedMatch && showing;
+                    bool selected = showing && i != current && i + 1 == selectedMatch;
                     card.EnableInClassList("gold-edge", i == current);
                     card.EnableInClassList("selected-match", selected);
                     card.Add(Text(RoundTitle(session, match), "small", "gold-text"));

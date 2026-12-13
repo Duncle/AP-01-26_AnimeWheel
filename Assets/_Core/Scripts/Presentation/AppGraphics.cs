@@ -430,33 +430,15 @@ namespace AnimeWheel.Presentation
                 if (w < 20 || h < 20)
                     return;
                 Color gold = theme[Role.Gold], accent = theme[Role.Accent];
-                float time = Time.unscaledTime;
                 if (current)
                 {
                     Outline(13, gold * new Color(1, 1, 1, 0.10f));
                     Outline(7, gold * new Color(1, 1, 1, 0.22f));
                     Outline(2, gold);
-                    for (int i = 0; i < 32; i++)
-                    {
-                        float phase = Mathf.Repeat(time * 0.55f + i * 0.618f, 1);
-                        float along = Mathf.Repeat(i * 0.371f + time * 0.03f, 1);
-                        float d = 3 + phase * 7;
-                        Vector2 p = (i % 4) switch
-                        {
-                            0 => new Vector2(w * along, -d),
-                            1 => new Vector2(w + d, h * along),
-                            2 => new Vector2(w * (1 - along), h + d),
-                            _ => new Vector2(-d, h * (1 - along))
-                        };
-                        pen.fillColor = gold;
-                        pen.BeginPath();
-                        pen.Arc(p, 1.65f * Mathf.Sin(Mathf.PI * phase) + 0.1f, 0, 360);
-                        pen.Fill();
-                    }
                 }
                 if (selected)
                 {
-                    Outline(current ? 3 : 5, accent);
+                    Outline(5, accent);
                     pen.fillColor = accent;
                     pen.BeginPath();
                     pen.MoveTo(new Vector2(w, h / 2 - 10));
@@ -480,8 +462,6 @@ namespace AnimeWheel.Presentation
                     pen.Stroke();
                 }
             };
-            if (current)
-                schedule.Execute(MarkDirtyRepaint).Every(50);
         }
     }
 

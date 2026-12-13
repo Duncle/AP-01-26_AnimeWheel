@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><TargetFramework>net9.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+ <ItemGroup><Compile Include="../../Assets/_Core/Scripts/Domain/WheelSession.cs;../../Assets/_Core/Scripts/Domain/SpinTimings.cs" /></ItemGroup>
+</Project>

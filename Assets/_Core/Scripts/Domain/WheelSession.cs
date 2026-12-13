@@ -129,24 +129,37 @@ namespace AnimeWheel.Domain
             return session;
         }
 
+        // A slot carries all original weights in its subtree, even after its winner
+        // has played another match. LiveWeights alone cannot reconstruct past odds.
+        public WheelOption[] MatchOptions(int index)
+        {
+            var slots = Matches[index].Slots;
+            int[] weights = slots.Select(BranchWeight).ToArray();
+            int total = weights.Sum();
+            int tournament = Candidates.Sum(item => item.Weight);
+            return slots.Select((slot, i) =>
+                new WheelOption(Resolve(slot), weights[i], weights[i], total, tournament)).ToArray();
+
+            int BranchWeight(MatchSlot slot) => slot.Match < 0
+                ? Candidates[slot.Candidate].Weight
+                : Matches[slot.Match].Slots.Sum(BranchWeight);
+        }
+
         public int Resolve(MatchSlot slot) => slot.Match < 0 ? slot.Candidate : Matches[slot.Match].Winner;
 
         public IReadOnlyList<WheelOption> Options()
         {
-            if (Mode == WheelMode.Tournament && NextMatch >= Matches.Count)
-                return Array.Empty<WheelOption>();
+            if (Mode == WheelMode.Tournament)
+                return NextMatch >= Matches.Count ? Array.Empty<WheelOption>() : MatchOptions(NextMatch);
 
-            int[] indices = Mode == WheelMode.Tournament
-                ? Matches[NextMatch].Slots.Select(Resolve).ToArray()
-                : Enumerable.Range(0, Candidates.Count).Where(index => LiveWeights[index] > 0).ToArray();
+            int[] indices = Enumerable.Range(0, Candidates.Count).Where(index => LiveWeights[index] > 0).ToArray();
             int total = indices.Sum(index => LiveWeights[index]);
             bool eliminating = Mode == WheelMode.Elimination && indices.Length > 1;
             int spinTotal = eliminating ? (indices.Length - 1) * total : total;
-            int winTotal = Mode == WheelMode.Tournament ? Candidates.Sum(item => item.Weight) : total;
             return indices.Select(index =>
             {
                 int weight = LiveWeights[index];
-                return new WheelOption(index, weight, eliminating ? total - weight : weight, spinTotal, winTotal);
+                return new WheelOption(index, weight, eliminating ? total - weight : weight, spinTotal, total);
             }).ToArray();
         }
 

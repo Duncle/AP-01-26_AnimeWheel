@@ -58,8 +58,7 @@ namespace AnimeWheel.Presentation
 
         private void BuildPlayer()
         {
-            bool hidden = currentScreen == Screen.Music || (compact &&
-                currentScreen is Screen.Session or Screen.Catalog or Screen.History or Screen.Bracket or Screen.Appearance);
+            bool hidden = compact && (currentScreen is Screen.Session or Screen.Catalog or Screen.History or Screen.Bracket or Screen.Appearance);
             player.EnableInClassList("hidden", hidden);
             player.Clear();
             if (hidden)
@@ -75,7 +74,7 @@ namespace AnimeWheel.Presentation
             title.Add(open);
             player.Add(title);
             player.Add(PlayerControls());
-            player.Add(VolumeControl(true));
+            player.Add(VolumeControl());
         }
 
         private bool HasTrack => music.Current != null;
@@ -97,29 +96,21 @@ namespace AnimeWheel.Presentation
             return controls;
         }
 
-        private VisualElement VolumeControl(bool showNumber)
+        private VisualElement VolumeControl()
         {
             var control = Row("player-volume");
             control.Add(new ThemeIcon(themes, "volume"));
             var slider = new Slider(0, 100) { value = volume, tooltip = "Громкость" };
             slider.AddToClassList("slider");
             control.Add(slider);
-            volumeControls.Add(slider);
-            if (showNumber)
-            {
-                Label label = Text($"{volume:0}%", "volume-label");
-                volumeLabels.Add(label);
-                control.Add(label);
-            }
+            Label label = Text($"{volume:0}%", "volume-label");
+            control.Add(label);
             slider.RegisterValueChangedCallback(evt =>
             {
                 volume = evt.newValue;
                 music.SetVolume(volume);
                 SaveMusicSettings();
-                foreach (Slider item in volumeControls)
-                    item.SetValueWithoutNotify(volume);
-                foreach (Label item in volumeLabels)
-                    item.text = item.ClassListContains("volume-label") ? $"{volume:0}%" : $"Громкость {volume:0} %";
+                label.text = $"{volume:0}%";
             });
             return control;
         }
@@ -307,8 +298,13 @@ namespace AnimeWheel.Presentation
             add.AddToClassList("prominent");
             Header(content, "Моя музыка", add).AddToClassList("only-desktop");
             var layout = Element("split");
+            seekControl = null;
+            musicPosition = null;
             var list = Card("music-list");
-            VisualElement header = TableRow("Трек", "Длительность");
+            VisualElement header = Element("table-row", "edge");
+            header.Add(Text("Трек"));
+            header.Add(Text("Длительность", "music-length"));
+            header.Add(Element("music-action-space"));
             header.AddToClassList("table-head");
             header.AddToClassList("raised");
             list.Add(header);
@@ -342,49 +338,29 @@ namespace AnimeWheel.Presentation
                     }
                 }, "flat", "trash", "Удалить трек"));
                 list.Add(trackRow);
+                if (!current)
+                    continue;
+
+                musicPosition = Text($"{Clock((int)music.Position)} / {Clock((int)track.Duration)}", "center-text");
+                var timeline = Row("music-timeline");
+                timeline.Add(musicPosition);
+                seekControl = new Slider(0, Mathf.Max(0.01f, track.Duration)) { value = music.Position, tooltip = "Позиция трека" };
+                seekControl.AddToClassList("slider");
+                seekControl.RegisterValueChangedCallback(evt =>
+                {
+                    music.Seek(evt.newValue);
+                    SaveMusicSettings();
+                    musicPosition.text = $"{Clock((int)music.Position)} / {Clock((int)track.Duration)}";
+                });
+                timeline.Add(seekControl);
+                list.Add(timeline);
             }
             if (!HasTrack)
                 list.Add(Text("Плейлист пуст.", "notice", "muted"));
             if (musicMessage != null)
                 list.Add(Text(musicMessage, "notice", "error-text"));
 
-            var playerCard = Card("music-now");
-            playerCard.Add(Text("Сейчас играет", "section-title", "only-desktop"));
-            MusicTrack selected = music.Current;
-            playerCard.Add(Text(selected?.Title ?? "Выберите трек", "heading", "center-text"));
-            seekControl = null;
-            musicPosition = null;
-            if (selected != null)
-            {
-                musicPosition = Text($"{Clock((int)music.Position)} / {Clock((int)selected.Duration)}", "center-text");
-                playerCard.Add(musicPosition);
-                seekControl = new Slider(0, Mathf.Max(0.01f, selected.Duration)) { value = music.Position, tooltip = "Позиция трека" };
-                seekControl.AddToClassList("slider");
-                seekControl.RegisterValueChangedCallback(evt =>
-                {
-                    music.Seek(evt.newValue);
-                    SaveMusicSettings();
-                    musicPosition.text = $"{Clock((int)music.Position)} / {Clock((int)selected.Duration)}";
-                });
-                playerCard.Add(seekControl);
-            }
-            playerCard.Add(PlayerControls());
-            Label volumeText = Text($"Громкость {volume:0} %", "strong");
-            volumeLabels.Add(volumeText);
-            playerCard.Add(volumeText);
-            var control = VolumeControl(false);
-            control.AddToClassList("fill-width");
-            playerCard.Add(control);
-            if (compact)
-            {
-                layout.Add(playerCard);
-                layout.Add(list);
-            }
-            else
-            {
-                layout.Add(list);
-                layout.Add(playerCard);
-            }
+            layout.Add(list);
             content.Add(layout);
             Button addCompact = Button("Добавить треки", OpenMusicImport, "primary", "add");
             addCompact.AddToClassList("only-mobile");

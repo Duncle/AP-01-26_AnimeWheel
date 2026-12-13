@@ -24,8 +24,6 @@ namespace AnimeWheel.Presentation
         private readonly VisualElement player;
         private readonly VisualElement overlay;
         private readonly AppThemes themes = new();
-        private readonly List<Slider> volumeControls = new();
-        private readonly List<Label> volumeLabels = new();
 
         private Screen currentScreen;
         private Screen bracketOrigin = Screen.Wheel;
@@ -159,8 +157,6 @@ namespace AnimeWheel.Presentation
         {
             float previous = resetScroll ? 0f : pageScroll?.scrollOffset.y ?? 0f;
             page.Clear();
-            volumeControls.Clear();
-            volumeLabels.Clear();
             var content = Element("page-content");
             if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && !compact)
             {

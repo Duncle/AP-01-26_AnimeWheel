@@ -12,8 +12,7 @@ namespace AnimeWheel.Presentation
 {
     internal sealed partial class AnimeWheelUi
     {
-        private static readonly string[] WatchStatuses = { "Не начато", "Смотрю", "Просмотрено" };
-        private static readonly string[] CatalogFilters = { "Все", "Не начато", "Смотрю", "Просмотрено", "Замороженные" };
+        private static readonly string[] CatalogFilters = { "Все", "Выпадали", "Не выпадали", "Замороженные" };
         private static readonly string[] HistoryModes = { "Все режимы", "Обычное", "На выбывание", "Батл рояль" };
         private static readonly string[] HistoryTabs = { "Результаты", "Журнал", "Проверка" };
         private const string AllCatalogPacks = "Все паки";
@@ -116,6 +115,18 @@ namespace AnimeWheel.Presentation
             ? catalogTitles.Concat(sampleTitles).GroupBy(title => LibraryKey(title.Name)).Select(group => group.First())
             : catalogTitles;
 
+        private HashSet<string> CatalogWinnerIds()
+        {
+            var winners = new HashSet<string>(database.Data.Sessions
+                .Where(session => session.Winner >= 0)
+                .Select(session => session.Candidates[session.Winner].Id));
+            if (showSamples)
+                foreach (CatalogTitle sample in sampleTitles)
+                    if (SampleHistory.Any(session => session.Winner == sample.Name))
+                        winners.Add(sample.Id);
+            return winners;
+        }
+
         private void BuildCatalog(VisualElement content)
         {
             if (!catalogSelectionInitialized)
@@ -192,10 +203,13 @@ namespace AnimeWheel.Presentation
         private void RefreshCatalogRows(VisualElement target, VisualElement details, CatalogTitle focus = null)
         {
             target.Clear();
+            var winners = CatalogWinnerIds();
             IEnumerable<CatalogTitle> titles = VisibleCatalog().Where(title =>
                 (catalogPack == AllCatalogPacks || TitleInGroup(title, catalogPack)) &&
-                (catalogFilter == CatalogFilters[0] || title.Status == catalogFilter ||
-                    (catalogFilter == CatalogFilters[4] && title.Frozen)) &&
+                (catalogFilter == CatalogFilters[0] ||
+                    (catalogFilter == CatalogFilters[1] && winners.Contains(title.Id)) ||
+                    (catalogFilter == CatalogFilters[2] && !winners.Contains(title.Id)) ||
+                    (catalogFilter == CatalogFilters[3] && title.Frozen)) &&
                 (LibraryMatches(title.Name, catalogQuery) || LibraryMatches(title.Advisers, catalogQuery)));
             if (catalogByName)
             {
@@ -233,7 +247,7 @@ namespace AnimeWheel.Presentation
                 }, "flat");
                 sort.AddToClassList("catalog-name-sort");
                 head.Add(sort);
-                foreach (string column in new[] { "Советчик", "Просмотр", "Допуск" })
+                foreach (string column in new[] { "Советчик", "Выпадал", "Допуск" })
                     head.Add(Text(column));
                 table.Add(head);
             }
@@ -250,6 +264,7 @@ namespace AnimeWheel.Presentation
                 row.AddToClassList("edge");
                 row.AddToClassList("select-row");
                 row.AddToClassList("library-select-button");
+                bool won = winners.Contains(title.Id);
                 row.tooltip = title.Name;
                 if (title == catalogSelection && catalogDetailsVisible)
                 {
@@ -263,7 +278,7 @@ namespace AnimeWheel.Presentation
                     VisualElement labels = Element("catalog-cell-name");
                     labels.Add(Text(title.Name, "strong"));
                     string advisers = string.IsNullOrEmpty(title.Advisers) ? string.Empty : title.Advisers + " · ";
-                    labels.Add(Text(advisers + title.Status, "small", "muted"));
+                    labels.Add(Text(advisers + (won ? "Выпадал · Да" : "Выпадал · Нет"), "small", "muted"));
                     row.Add(labels);
                     if (title.Frozen)
                         row.Add(CatalogFrostIcon());
@@ -274,10 +289,9 @@ namespace AnimeWheel.Presentation
                     row.Add(Text(title.Name, "strong", "catalog-cell-name"));
                     row.Add(Text(string.IsNullOrEmpty(title.Advisers) ? "—" : title.Advisers));
                     VisualElement status = Element("catalog-table-cell");
-                    status.Add(LibraryChip(title.Status, title.Status == WatchStatuses[2] ? "gold-text" : null));
+                    status.Add(LibraryChip(won ? "Да" : "Нет", won ? "gold-text" : null));
                     row.Add(status);
-                    row.Add(Text(title.Frozen ? "Заморожен" :
-                        title.Status == WatchStatuses[2] ? "Просмотрен" : "Участвует",
+                    row.Add(Text(title.Frozen ? "Заморожен" : "Участвует",
                         title.Frozen ? "gold-text" : "catalog-admission"));
                 }
                 table.Add(row);
@@ -300,7 +314,7 @@ namespace AnimeWheel.Presentation
         private void RefreshCatalogDetails(VisualElement target, CatalogTitle selection)
         {
             target.Clear();
-            target.EnableInClassList("hidden", selection == null || !catalogDetailsVisible);
+            target.EnableInClassList("hidden", compact && (selection == null || !catalogDetailsVisible));
             if (selection == null || !catalogDetailsVisible)
                 return;
 
@@ -359,27 +373,9 @@ namespace AnimeWheel.Presentation
         {
             TextField name = Field(title?.Name ?? string.Empty);
             TextField advisers = Field(title?.Advisers ?? string.Empty);
-            DropdownField status = Dropdown(title?.Status ?? WatchStatuses[0], WatchStatuses, _ => { });
-            TextField started = Field(title?.Started ?? string.Empty);
-            TextField finished = Field(title?.Finished ?? string.Empty);
             TextField pack = Field(title == null ? DefaultGroupName : string.Join(", ", TitleGroupNames(title)));
-            TextField days = Field(LibraryDays(started.value, finished.value));
-            days.isReadOnly = true;
             advisers.tooltip = "Укажите нескольких советчиков через запятую.";
             pack.tooltip = "Введите названия групп через запятую.";
-            started.tooltip = finished.tooltip = "ГГГГ-ММ-ДД";
-            started.textEdition.placeholder = finished.textEdition.placeholder = "—";
-            started.RegisterValueChangedCallback(_ => days.SetValueWithoutNotify(LibraryDays(started.value, finished.value)));
-            finished.RegisterValueChangedCallback(_ => days.SetValueWithoutNotify(LibraryDays(started.value, finished.value)));
-            status.RegisterValueChangedCallback(change =>
-            {
-                string today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                if (change.newValue == WatchStatuses[1] && string.IsNullOrWhiteSpace(started.value))
-                    started.value = today;
-                if (change.newValue == WatchStatuses[2] && string.IsNullOrWhiteSpace(finished.value))
-                    finished.value = today;
-            });
-
             if (title == null)
                 detail.Add(FieldLine("Название", name));
             else
@@ -394,10 +390,6 @@ namespace AnimeWheel.Presentation
             }
 
             detail.Add(FieldLine("Советчики", advisers));
-            detail.Add(FieldLine("Статус просмотра", status));
-            detail.Add(FieldLine("Дата начала", started));
-            detail.Add(FieldLine("Дата окончания", finished));
-            detail.Add(FieldLine("Дней просмотра", days));
             detail.Add(FieldLine("Группы", pack));
 
             Label error = Text(string.Empty, "notice", "error-text", "error-edge", "hidden");
@@ -428,18 +420,12 @@ namespace AnimeWheel.Presentation
             detail.Add(Button("Сохранить", () =>
             {
                 string titleName = name.value.Trim();
-                string firstDay = started.value.Trim();
-                string lastDay = finished.value.Trim();
                 string[] groups = pack.value.Split(',').Select(item => item.Trim()).Where(item => item.Length > 0).ToArray();
                 string message = null;
                 if (titleName.Length == 0)
                     message = "Введите название тайтла.";
                 else if (VisibleCatalog().Any(other => other != title && LibraryKey(other.Name) == LibraryKey(titleName)))
                     message = "Тайтл с таким названием уже в базе.";
-                else if (!LibraryDate(firstDay, out DateTime first) || !LibraryDate(lastDay, out DateTime last))
-                    message = "Введите даты в формате ГГГГ-ММ-ДД.";
-                else if (firstDay.Length > 0 && lastDay.Length > 0 && last < first)
-                    message = "Дата окончания должна быть не раньше даты начала.";
                 else if (groups.Any(group => !GroupNameAvailable(group, database.Data.FindGroup(group))))
                     message = "Название группы совпадает с паком или системным пунктом.";
                 if (message != null)
@@ -454,9 +440,6 @@ namespace AnimeWheel.Presentation
                 {
                     entry.Name = titleName;
                     entry.Advisers = MergeLibraryAdvisers(string.Empty, advisers.value);
-                    entry.Status = status.value;
-                    entry.Started = firstDay;
-                    entry.Finished = lastDay;
                     StoreTitle(entry);
                     SetTitleGroups(entry, groups);
                 }))
@@ -500,22 +483,6 @@ namespace AnimeWheel.Presentation
             if (role != null)
                 chip.AddToClassList(role);
             return chip;
-        }
-
-        private static bool LibraryDate(string value, out DateTime date)
-        {
-            date = default;
-            return string.IsNullOrWhiteSpace(value) ||
-                DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
-        }
-
-        private static string LibraryDays(string started, string finished)
-        {
-            if (!string.IsNullOrWhiteSpace(started) && !string.IsNullOrWhiteSpace(finished) &&
-                LibraryDate(started.Trim(), out DateTime first) && LibraryDate(finished.Trim(), out DateTime last) &&
-                last >= first)
-                return ((last - first).Days + 1).ToString(CultureInfo.InvariantCulture);
-            return "—";
         }
 
         private static string LibraryKey(string value) => AnimeData.NameKey(value);
@@ -963,7 +930,7 @@ namespace AnimeWheel.Presentation
                     : session.Wheel == null ? VisibleCatalog().FirstOrDefault(title => LibraryKey(title.Name) == LibraryKey(session.Winner))
                     : null;
                 if (winner != null)
-                    actions.Add(Button("Начать смотреть", () => StartLibraryWinner(winner), string.Empty, "play"));
+                    actions.Add(Button("В каталог", () => OpenCatalogWinner(winner), string.Empty, "catalog"));
             }
             detail.Add(actions);
             if (compact)
@@ -1005,16 +972,8 @@ namespace AnimeWheel.Presentation
             BuildHistorySource(detail, session);
         }
 
-        private void StartLibraryWinner(CatalogTitle winner)
+        private void OpenCatalogWinner(CatalogTitle winner)
         {
-            if (!ChangeData(() =>
-            {
-                StoreTitle(winner);
-                winner.Status = WatchStatuses[1];
-                if (winner.Started.Length == 0)
-                    winner.Started = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            }))
-                return;
             catalogSelection = winner;
             catalogSelectionInitialized = true;
             catalogDetailsVisible = true;

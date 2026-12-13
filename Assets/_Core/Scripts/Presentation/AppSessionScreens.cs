@@ -26,7 +26,7 @@ namespace AnimeWheel.Presentation
         private string minimumSeconds = "8";
         private string maximumSeconds = "8";
         private bool customDuration;
-        private bool includeWatched;
+        private bool includeWatched = true;
         private bool animeDraft;
         private bool useWeights;
         private bool startAutomatic;
@@ -245,7 +245,7 @@ namespace AnimeWheel.Presentation
             }
             if (anime)
             {
-                var watched = SettingSwitch("Включить просмотренные", includeWatched);
+                var watched = SettingSwitch("Включить уже выпадавшие", includeWatched);
                 watched.RegisterValueChangedCallback(evt => { includeWatched = evt.newValue; RenderPage(); });
                 setup.Add(watched);
             }
@@ -337,7 +337,7 @@ namespace AnimeWheel.Presentation
                 var entries = EligibleEntries(out int all, out int frozen, out int watched);
                 total.text = $"Допущено {entries.Count} из {all}";
                 previewNames.text = anime
-                    ? $"Заморожено: {frozen} · Просмотрено: {watched}"
+                    ? $"Заморожено: {frozen} · Уже выпадали: {watched}"
                     : string.Join("\n", entries.Take(5).Select(ListExchange.TitleLine));
                 if (entries.Count <= 1000 && ReadDuration(out int min, out int max))
                 {
@@ -450,8 +450,12 @@ namespace AnimeWheel.Presentation
             all = entries.Count;
             bool anime = sessionPack == OwnPack ? animeDraft : pack == null;
             frozen = anime ? entries.RemoveAll(item => titles.TryGetValue(item.Id, out CatalogTitle title) && title.Frozen) : 0;
-            watched = !anime || includeWatched ? 0 : entries.RemoveAll(item =>
-                titles.TryGetValue(item.Id, out CatalogTitle title) && title.Status == WatchStatuses[2]);
+            watched = 0;
+            if (anime && !includeWatched)
+            {
+                var winners = CatalogWinnerIds();
+                watched = entries.RemoveAll(item => winners.Contains(item.Id));
+            }
             foreach (WheelCandidate entry in entries)
             {
                 if (!useWeights)
@@ -743,7 +747,7 @@ namespace AnimeWheel.Presentation
                     }, "primary")));
                 CatalogTitle titleEntry = catalogTitles.Find(item => item.Id == winner.Id);
                 if (titleEntry != null)
-                    result.Add(Button("Начать смотреть", () => StartLibraryWinner(titleEntry), "", "play"));
+                    result.Add(Button("В каталог", () => OpenCatalogWinner(titleEntry), "", "catalog"));
                 (split ? column : main).Add(result);
             }
             layout.Add(main);

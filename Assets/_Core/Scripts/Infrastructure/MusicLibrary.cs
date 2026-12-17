@@ -40,7 +40,7 @@ namespace AnimeWheel.Infrastructure
 
         public MusicLibrary()
         {
-            host = new GameObject("Anime Wheel · Музыка", typeof(AudioSource));
+            host = new GameObject("The Колесо · Музыка", typeof(AudioSource));
             if (UnityEngine.Object.FindAnyObjectByType<AudioListener>() == null)
                 host.AddComponent<AudioListener>();
             source = host.GetComponent<AudioSource>();
@@ -191,6 +191,15 @@ namespace AnimeWheel.Infrastructure
                 playlist.Selected = playlist.Tracks.FirstOrDefault()?.Id;
                 playlist.Position = 0;
             }
+            Save();
+        }
+
+        public void Move(MusicTrack track, int index)
+        {
+            if (index < 0 || index >= Tracks.Count || !playlist.Tracks.Contains(track)) return;
+            playlist.Selected = Current.Id;
+            playlist.Tracks.Remove(track);
+            playlist.Tracks.Insert(index, track);
             Save();
         }
 

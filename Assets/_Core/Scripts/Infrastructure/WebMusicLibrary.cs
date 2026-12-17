@@ -60,6 +60,7 @@ namespace AnimeWheel.Infrastructure
         public void Pause() => Command("pause");
         public void Seek(float time) => AnimeWheelAudioCommand("seek", "", time);
         public void SetVolume(float volume) => AnimeWheelAudioCommand("volume", "", volume);
+        public void Move(MusicTrack track, int index) => AnimeWheelAudioCommand("move", track.Id, index);
         public void Remove(MusicTrack track) => AnimeWheelAudioCommand("remove", track.Id, 0);
 
         public Task Play(MusicTrack track, bool startOver, CancellationToken cancellation)

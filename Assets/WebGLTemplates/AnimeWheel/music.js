@@ -228,6 +228,23 @@ window.AnimeWheelMusic = (() => {
                 (failures.length > 4 ? " и ещё " + (failures.length - 4) : "") : ""));
     }
 
+    async function move(id, destination) {
+        const source = state.Tracks.findIndex(track => track.Id === id);
+        if (source < 0 || !Number.isInteger(destination) || destination < 0 ||
+            destination >= state.Tracks.length || destination === source) return;
+        const ordered = state.Tracks.slice();
+        ordered.splice(destination, 0, ordered.splice(source, 1)[0]);
+        const updated = ordered.map((track, i) => ({ ...track, Order: i + 1 }));
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction("tracks", "readwrite");
+            tx.oncomplete = resolve;
+            tx.onabort = () => reject(tx.error);
+            const store = tx.objectStore("tracks");
+            for (const track of updated) store.put(track);
+        });
+        state.Tracks = updated;
+    }
+
     async function remove(id) {
         const index = state.Tracks.findIndex(t => t.Id === id);
         if (index < 0) return;
@@ -375,7 +392,8 @@ window.AnimeWheelMusic = (() => {
             case "dispose": save(); clearSource(); db?.close(); db = null; break;
             default:
                 if (state.Busy || !db) return;
-                if (action === "remove") run("", () => remove(id));
+                if (action === "move") run("", () => move(id, value));
+                else if (action === "remove") run("", () => remove(id));
                 else if (action === "export") run("Готовим ZIP…", exportZip);
                 else pick(action);
         }

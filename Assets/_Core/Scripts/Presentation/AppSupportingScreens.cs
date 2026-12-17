@@ -22,6 +22,8 @@ namespace AnimeWheel.Presentation
         private Slider seekControl;
         private Label musicPosition;
         private bool musicLoading;
+        private bool reorderMusic;
+        private bool draggingMusic;
 #if !UNITY_WEBGL || UNITY_EDITOR
         private bool musicImporting;
 #endif
@@ -156,7 +158,7 @@ namespace AnimeWheel.Presentation
         private void UpdatePlayback()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
-            if (music.Refresh())
+            if (!draggingMusic && music.Refresh())
             {
                 volume = music.Volume;
                 if (currentScreen == Screen.Music)
@@ -236,8 +238,9 @@ namespace AnimeWheel.Presentation
             finally
             {
                 musicLoading = false;
-                if (!disposed)
-                    RenderPage();
+#if !UNITY_WEBGL || UNITY_EDITOR
+                if (!disposed) RenderPage();
+#endif
             }
         }
 
@@ -344,9 +347,12 @@ namespace AnimeWheel.Presentation
 #endif
         private void BuildMusic(VisualElement content)
         {
-            var back = Button("Вернуться к колесу", () => Navigate(Screen.Wheel), "gold", "arrow-left");
-            back.AddToClassList("only-mobile");
-            content.Add(back);
+            if (compact && (ActiveSession != null || displayedSessionId != null))
+                content.Add(Button("Вернуться к колесу", () =>
+                {
+                    if (ActiveSession != null && displayedSessionId != ActiveSession.Id) ResumeWheel(ActiveSession);
+                    else Navigate(Screen.Wheel);
+                }, "gold", "arrow-left"));
             Button add = Button("Добавить треки", OpenMusicImport, "primary", "add");
             add.AddToClassList("prominent");
             Header(content, "Моя музыка", add).AddToClassList("only-desktop");
@@ -368,6 +374,15 @@ namespace AnimeWheel.Presentation
                 list.Add(message);
             }
 #endif
+            var reorder = SettingSwitch("Изменить порядок треков", reorderMusic);
+            reorder.AddToClassList("music-order");
+            reorder.RegisterValueChangedCallback(evt =>
+            {
+                reorderMusic = evt.newValue;
+                RenderPage();
+            });
+            list.Add(reorder);
+            var rows = new List<VisualElement>();
             VisualElement header = Element("table-row", "edge");
             header.Add(Text("Трек"));
             header.Add(Text("Время", "music-length"));
@@ -386,6 +401,9 @@ namespace AnimeWheel.Presentation
                 var trackRow = Row("table-row", "edge", "music-track");
                 if (current)
                     trackRow.AddToClassList("raised");
+                rows.Add(trackRow);
+                if (reorderMusic)
+                    AddTrackHandle(trackRow, track, rows);
                 trackRow.Add(trackButton);
                 trackRow.Add(Text(Clock((int)track.Duration), "music-length"));
                 trackRow.Add(Button("", () =>
@@ -409,7 +427,7 @@ namespace AnimeWheel.Presentation
                     }
                 }, "flat", "trash", "Удалить трек"));
                 list.Add(trackRow);
-                if (!current)
+                if (!current || reorderMusic)
                     continue;
 
                 musicPosition = Text($"{Clock((int)music.Position)} / {Clock((int)track.Duration)}", "center-text");
@@ -438,6 +456,85 @@ namespace AnimeWheel.Presentation
             addCompact.AddToClassList("only-mobile");
             content.Add(Actions(addCompact));
 #endif
+        }
+
+        private void AddTrackHandle(VisualElement row, MusicTrack track, List<VisualElement> rows)
+        {
+            var handle = Element("music-handle");
+            handle.tooltip = "Перетащите трек";
+            handle.Add(new ThemeIcon(themes, "menu"));
+            row.Add(handle);
+            int pointer = -1, destination = -1;
+            float y = 0;
+            var scroll = pageScroll;
+            IVisualElementScheduledItem timer = null;
+
+            void RestoreHighlight()
+            {
+                if (destination < 0) return;
+                var target = rows[destination];
+                target.style.backgroundColor = target.ClassListContains("raised")
+                    ? new StyleColor(themes[AppThemes.Role.Raised]) : StyleKeyword.Null;
+            }
+
+            void UpdateTarget()
+            {
+                var bounds = scroll.contentViewport.worldBound;
+                float delta = y < bounds.yMin + 30 ? -12 : y > bounds.yMax - 30 ? 12 : 0;
+                if (delta != 0) scroll.scrollOffset += new Vector2(0, delta);
+                int index = rows.FindIndex(item => item.worldBound.yMax > y);
+                if (index < 0) index = rows.Count - 1;
+                if (index == destination) return;
+                RestoreHighlight();
+                destination = index;
+                Color highlight = themes[AppThemes.Role.Gold];
+                highlight.a = 0.25f;
+                rows[index].style.backgroundColor = highlight;
+            }
+
+            void Release()
+            {
+                timer?.Pause();
+                RestoreHighlight();
+                row.style.opacity = StyleKeyword.Null;
+                draggingMusic = false;
+                pointer = destination = -1;
+            }
+
+            handle.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button != 0 || draggingMusic) return;
+                draggingMusic = true;
+                pointer = evt.pointerId;
+                y = evt.position.y;
+                row.style.opacity = 0.55f;
+                handle.CapturePointer(pointer);
+                timer = handle.schedule.Execute(UpdateTarget).Every(25);
+                evt.StopPropagation();
+            });
+            handle.RegisterCallback<PointerMoveEvent>(evt =>
+            {
+                if (pointer != evt.pointerId) return;
+                y = evt.position.y;
+                evt.StopPropagation();
+            });
+            handle.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (pointer != evt.pointerId) return;
+                y = evt.position.y;
+                UpdateTarget();
+                int index = destination;
+                handle.ReleasePointer(pointer);
+                Release();
+                evt.StopPropagation();
+                if (index == rows.IndexOf(row)) return;
+                music.Move(track, index);
+#if !UNITY_WEBGL || UNITY_EDITOR
+                RenderPage();
+#endif
+            });
+            handle.RegisterCallback<PointerCaptureOutEvent>(evt => { if (pointer == evt.pointerId) Release(); });
+            handle.RegisterCallback<DetachFromPanelEvent>(_ => { if (pointer >= 0) Release(); });
         }
 
         private static string Clock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";

@@ -110,6 +110,44 @@
     <div id="loading-text" role="alert" hidden></div>
   </div>
   <script src="fflate-0.8.2.js"></script>
+  <script>
+    // Unity reads Shift from its keyboard state, even when the Enter event has no modifiers.
+    // Release it for one input frame and restore it only if the physical key is still held.
+    (() => {
+      let shift = null, pending = false;
+      window.addEventListener("blur", () => { shift = null; pending = false; });
+      for (const type of ["keydown", "keypress", "keyup"]) {
+        window.addEventListener(type, event => {
+          if (!event.isTrusted) return;
+          if (event.key === "Shift") {
+            shift = type === "keydown" ? event.code : null;
+            return;
+          }
+          if (event.key !== "Enter" || event.ctrlKey || event.metaKey || event.altKey ||
+              event.target.id !== "unity-canvas" || (!event.shiftKey && !pending)) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (type === "keyup") { pending = false; return; }
+          if (type !== "keydown" || event.repeat) return;
+          pending = true;
+          const fire = (type, key, code, keyCode, shiftKey = false) =>
+            event.target.dispatchEvent(new KeyboardEvent(type, {
+              key, code, keyCode, which: keyCode, charCode: type === "keypress" ? 13 : 0,
+              shiftKey, bubbles: true, cancelable: true
+            }));
+          fire("keyup", "Shift", shift || "ShiftLeft", 16);
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            fire("keydown", "Enter", "Enter", 13);
+            fire("keypress", "Enter", "Enter", 13);
+            requestAnimationFrame(() => {
+              fire("keyup", "Enter", "Enter", 13);
+              if (shift) fire("keydown", "Shift", shift, 16, true);
+            });
+          }));
+        }, true);
+      }
+    })();
+  </script>
   <script src="music.js"></script>
   <script src="hub.js"></script>
   <script>

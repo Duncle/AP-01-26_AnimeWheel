@@ -100,6 +100,7 @@
 .search .field .unity-base-text-field__input { padding-left: 33px; }
 .dropdown { margin: 0; min-height: 35px; min-width: 104px; }
 .button.dropdown { justify-content: space-between; padding: 4px 8px; border-radius: 8px; }
+.button.dropdown > .icon { width: 16px; height: 16px; rotate: 180deg; margin: 0 0 0 6px; }
 .button.dropdown > .grow, .choice-item > .text {
     -unity-text-align: middle-left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -274,6 +275,10 @@
 .match-round { border-radius: 6px; padding: 7px 5px; -unity-text-align: middle-center; -unity-font-style: bold; }
 
 .music-list { flex-grow: 1.22; flex-basis: 0; padding: 0; overflow: hidden; }
+.music-list > .actions { margin: 10px 12px 0; }
+.music-list > .notice { margin: 6px 12px 10px; }
+.compact .music-list > .button { margin: 0 0 3px; }
+.compact .music-list .table-row > .music-length { min-width: 53px; }
 .music-track { min-height: 46px; }
 .music-timeline { padding: 4px 14px 10px; }
 .music-timeline > .slider { margin-left: 12px; min-height: 30px; }

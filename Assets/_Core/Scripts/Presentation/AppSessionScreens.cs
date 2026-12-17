@@ -256,7 +256,8 @@ namespace AnimeWheel.Presentation
             })));
             bool own = sessionPack == OwnPack;
             bool anime = own ? animeDraft : database.Data.Packs.All(pack => LibraryKey(pack.Name) != LibraryKey(sessionPack));
-            setup.Add(Actions(Button("Импортировать файл", () => OpenWheelTransfer(true), "gold", "upload")));
+            var import = Button("Импортировать файл", () => OpenWheelTransfer(true), "gold", "upload");
+            setup.Add(own ? Actions(import, Button("Сохранить пак", SaveDraftPack, "gold")) : Actions(import));
             TextField input = null;
             if (own)
             {
@@ -264,7 +265,6 @@ namespace AnimeWheel.Presentation
                 input.textEdition.placeholder = "Один вариант на строку";
                 setup.Add(input);
                 setup.Add(Text("После названия можно указать советчика через « # ».", "small", "muted"));
-                setup.Add(Actions(Button("Сохранить пак", SaveDraftPack, "gold")));
                 var asAnime = SettingSwitch("Сопоставить с каталогом", animeDraft);
                 asAnime.RegisterValueChangedCallback(evt => { animeDraft = evt.newValue; RenderPage(); });
                 setup.Add(asAnime);
@@ -356,12 +356,14 @@ namespace AnimeWheel.Presentation
                 total.text = $"Допущено {entries.Count} из {all}";
                 previewNames.text = anime
                     ? $"Заморожено: {frozen} · Уже выпадали: {watched}"
-                    : string.Join("\n", entries.Take(5).Select(ListExchange.TitleLine));
-                bool valid = ReadDuration(out _, out _);
+                    : string.Join(" · ", entries.Take(5).Select(ListExchange.TitleLine)) +
+                        (entries.Count > 5 ? $" · ещё {entries.Count - 5}" : "");
+                overview.EnableInClassList("hidden", all == 0);
+                bool valid = ReadDuration(out int min, out int max);
                 error.EnableInClassList("hidden", valid);
                 if (!valid)
                     error.text = DurationError((WheelMode)Array.IndexOf(Modes, sessionMode));
-                if (entries.Count <= 1000 && ReadDuration(out int min, out int max))
+                if (entries.Count <= 1000 && valid)
                 {
                     var projection = WheelSession.Estimate((WheelMode)Array.IndexOf(Modes, sessionMode), entries.Count,
                         groupSize, min, max, spinTimings);

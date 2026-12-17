@@ -242,10 +242,10 @@ namespace AnimeWheel.Presentation
                 CloseOverlay();
                 music.Command(action);
             }
-            var actions = Actions(Button("Выбрать файлы", () => Pick("files"), "primary", "upload"));
-            if (music.Folders)
-                actions.Add(Button("Выбрать папку", () => Pick("folder"), "gold", "catalog"));
-            dialog.Add(actions);
+            var pickFiles = Button("Выбрать файлы", () => Pick("files"), "primary", "upload");
+            dialog.Add(music.Folders
+                ? Actions(pickFiles, Button("Выбрать папку", () => Pick("folder"), "gold", "catalog"))
+                : Actions(pickFiles));
             dialog.Add(Button("Добавить треки из ZIP", () => Pick("archive"), "", "upload"));
             themes.Apply(dialog);
 #else
@@ -350,7 +350,7 @@ namespace AnimeWheel.Presentation
                 list.Add(Button("Добавить треки", OpenMusicImport, "primary", "add"));
             var export = Button("Скачать ZIP", () => music.Command("export"), "gold", "download");
             export.SetEnabled(!music.Busy && HasTrack);
-            list.Add(Actions(Text($"{music.Tracks.Count} треков · {music.Megabytes:0.##} МБ", "grow", "muted"), export));
+            list.Add(Actions(Text($"Треков {music.Tracks.Count} · {music.Megabytes:0.##} МБ", "grow", "muted"), export));
             if (!string.IsNullOrEmpty(music.Message))
             {
                 var message = Text(music.Message, "notice", "edge");
@@ -360,7 +360,7 @@ namespace AnimeWheel.Presentation
 #endif
             VisualElement header = Element("table-row", "edge");
             header.Add(Text("Трек"));
-            header.Add(Text("Длительность", "music-length"));
+            header.Add(Text("Время", "music-length"));
             header.Add(Element("music-action-space"));
             header.AddToClassList("table-head");
             header.AddToClassList("raised");

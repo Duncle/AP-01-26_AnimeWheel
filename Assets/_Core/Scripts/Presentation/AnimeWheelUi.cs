@@ -407,14 +407,14 @@ namespace AnimeWheel.Presentation
             public string value { get; private set; }
             public event Action<string> Changed;
 
-            public ChoiceField(string initial, Action<string> change)
+            public ChoiceField(AppThemes themes, string initial, Action<string> change)
             {
                 AddToClassList("button");
                 AddToClassList("dropdown");
                 AddToClassList("panel");
                 AddToClassList("edge");
                 Add(caption);
-                Add(Text("▼", "small"));
+                Add(new ThemeIcon(themes, "chevron-up"));
                 Changed = change;
                 SetValueWithoutNotify(initial);
             }
@@ -432,7 +432,7 @@ namespace AnimeWheel.Presentation
 
         private ChoiceField Dropdown(string value, string[] options, Action<string> change)
         {
-            var field = new ChoiceField(value, change);
+            var field = new ChoiceField(themes, value, change);
             field.clicked += () => OpenChoices(field, options);
             field.RegisterCallback<DetachFromPanelEvent>(_ =>
             {

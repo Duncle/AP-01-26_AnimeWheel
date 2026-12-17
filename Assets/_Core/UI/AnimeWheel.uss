@@ -213,6 +213,13 @@
 .wheel-side .search { flex-grow: 0; }
 .wheel-side .rule { margin: 5px 0; }
 .wheel-side .table-row > .strong { -unity-font-style: normal; }
+.wheel-side .table-row > .participant-color {
+    width: 43px; flex-basis: 43px; flex-grow: 0; flex-shrink: 0;
+    align-items: center; justify-content: center; margin-right: 5px;
+}
+.participant-dot { width: 17px; height: 17px; border-radius: 9px; }
+.wheel-side .table-head > .participant-color { white-space: nowrap; padding: 0; }
+.compact .wheel-side .table-head > .text { font-size: 12px; }
 .participant-identity { flex-grow: 1.55; flex-basis: 0; min-width: 0; }
 .participant-identity > .text, .bracket-graphic .match-name, .bracket-graphic .match > .small {
     white-space: nowrap;

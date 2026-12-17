@@ -1104,7 +1104,7 @@ namespace AnimeWheel.Presentation
                 table.Add(row);
                 var dot = Element("battle-dot");
                 dot.style.backgroundColor = option.Index < 0 ? themes[AppThemes.Role.Muted]
-                    : WheelGraphic.SectorColor(themes, i, options.Length);
+                    : themes.ParticipantColor(session, option.Index);
                 row.Add(dot);
                 if (option.Index < 0)
                 {

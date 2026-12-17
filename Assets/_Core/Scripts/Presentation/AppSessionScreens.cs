@@ -672,7 +672,8 @@ namespace AnimeWheel.Presentation
                 : bracket ? "Выпавший тайтл проходит дальше" : "Выпавший вариант побеждает";
             main.Add(Text(caption, "wheel-caption", "center-text"));
             var graphic = new WheelGraphic(themes, sectors.Select(item => session.Candidates[item.Index].Name).ToArray(),
-                elimination, sectors.Select(item => item.Units).ToArray());
+                elimination, sectors.Select(item => item.Units).ToArray(),
+                sectors.Select(item => themes.ParticipantColor(session, item.Index)).ToArray());
             wheelGraphic = graphic;
             graphic.SetAngle(rotation);
             var slot = Element("wheel-slot");
@@ -849,6 +850,7 @@ namespace AnimeWheel.Presentation
             var results = Element("table", "edge", "wheel-list");
             var header = elimination ? TableRow("Тайтл", "Выбыть сейчас", "Победить")
                 : bracket ? TableRow("Тайтл", "Победа в матче", "Победа в турнире") : TableRow("Тайтл", "Победить");
+            header.Insert(0, Text("Цвет", "participant-color"));
             header.AddToClassList("table-head");
             header.AddToClassList("raised");
             List<WheelOption> visible = new();
@@ -866,6 +868,9 @@ namespace AnimeWheel.Presentation
                     row.Insert(0, identity);
                     for (int i = 1; i < row.childCount; i++)
                         row[i].AddToClassList("probability");
+                    var swatch = Element("participant-color");
+                    swatch.Add(Element("participant-dot"));
+                    row.Insert(0, swatch);
                     themes.Apply(row);
                     return row;
                 },
@@ -873,13 +878,16 @@ namespace AnimeWheel.Presentation
                 {
                     WheelOption option = visible[index];
                     WheelCandidate candidate = session.Candidates[option.Index];
-                    ((Label)row[0][0]).text = candidate.Name;
-                    ((Label)row[0][1]).text = candidate.Adviser ?? "";
-                    row[0][1].EnableInClassList("hidden", string.IsNullOrWhiteSpace(candidate.Adviser));
+                    Color color = themes.ParticipantColor(session, option.Index);
+                    row[0][0].style.backgroundColor = color;
+                    row[0].tooltip = "#" + ColorUtility.ToHtmlStringRGB(color);
+                    ((Label)row[1][0]).text = candidate.Name;
+                    ((Label)row[1][1]).text = candidate.Adviser ?? "";
+                    row[1][1].EnableInClassList("hidden", string.IsNullOrWhiteSpace(candidate.Adviser));
                     row.tooltip = $"{ListExchange.TitleLine(candidate)} · Вес: {option.Weight}";
-                    ((Label)row[1]).text = Probability(twoChances ? option.SpinChance : option.WinChance);
+                    ((Label)row[2]).text = Probability(twoChances ? option.SpinChance : option.WinChance);
                     if (twoChances)
-                        ((Label)row[2]).text = Probability(option.WinChance);
+                        ((Label)row[3]).text = Probability(option.WinChance);
                 }
             };
             list.AddToClassList("wheel-row-scroll");

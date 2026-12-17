@@ -24,7 +24,7 @@
 #hub-dialog {
   font: 16px system-ui, sans-serif; color: var(--hub-text); padding: 22px 26px 18px;
   background: linear-gradient(140deg, var(--hub-raised), var(--hub-surface));
-  width:min(900px,95vw); max-width:none; max-height:94vh; max-height:94dvh;
+  width:min(900px,95vw); max-width:none; height:610px; max-height:94vh; max-height:94dvh;
   border:1px solid var(--hub-accent); border-radius:18px; box-shadow:0 12px 64px #0006;
   overscroll-behavior:contain; scrollbar-color: var(--hub-accent) var(--hub-panel); scrollbar-width:thin;
 }
@@ -49,7 +49,7 @@
   background:var(--hub-accent); color:var(--hub-ink); border-color:var(--hub-accent);
 }
 #hub-dialog section {
-  display:flex; border-block:1px solid var(--hub-border); overflow:auto; padding:17px 0;
+  display:flex; flex:1; min-height:0; border-block:1px solid var(--hub-border); overflow:auto; padding:17px 0;
   scrollbar-color: var(--hub-accent) var(--hub-panel); scrollbar-width:thin;
 }
 #hub-dialog .library { flex:1.2; min-width:0; padding-right:22px; border-right:1px solid var(--hub-border); }
@@ -71,12 +71,17 @@
 }
 #hub-dialog button.remove:disabled { visibility:hidden; }
 #hub-dialog .preview { flex:1; padding:0 9px 0 22px; min-width:0; }
+#hub-dialog .library[hidden] + .preview {
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  min-height:100%; padding:0; margin-block:auto;
+}
+#hub-dialog .library[hidden] + .preview .mini-wheel { flex:none; width:min(80%,275px); margin:0; }
 #hub-dialog .mini-wheel {
   width:min(92%,270px); aspect-ratio:1; border-radius:50%; display:grid; grid-template:100% / 100%; place-items:center;
   margin:auto; background:linear-gradient(var(--hub-first) 50%,var(--hub-second) 50%);
   border:2px solid var(--hub-gold);
 }
-#hub-dialog .hub-clip { width: 32.3%; height: 32.3%; border:2px solid var(--hub-gold); color:var(--hub-gold); font-size:22px; }
+#hub-dialog .hub-clip { width:25.84%; height:25.84%; border:2px solid var(--hub-gold); color:var(--hub-gold); font-size:clamp(14px,2.4vw,19px); }
 #hub-dialog label { margin-top:17px; }
 #hub-dialog input[type=range] {
   appearance:none; cursor:pointer; flex:1; min-width:0; height:26px;
@@ -92,7 +97,7 @@
 #hub-dialog footer { padding-top:16px; justify-content:flex-end; }
 #hub-dialog [role=alert] { color:var(--hub-error); margin-right:auto; font-size:14px; }
 @media (max-width:680px) {
-  #hub-dialog { padding:12px; font-size:14px; }
+  #hub-dialog { padding:12px; font-size:14px; height:740px; }
   #hub-dialog nav { margin:8px 0; }
   #hub-dialog nav button { min-width:0; flex:auto; padding:10px 6px; }
   #hub-dialog section { display:block; padding:10px 0; }

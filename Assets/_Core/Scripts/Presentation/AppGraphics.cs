@@ -217,7 +217,8 @@ namespace AnimeWheel.Presentation
     internal sealed class WheelGraphic : VisualElement
     {
         private readonly AppThemes theme;
-        internal const float HubRatio = 0.323f;
+        internal const float HubRatio = 0.323f * 0.8f;
+        private readonly IReadOnlyList<Color> colors;
         private readonly IReadOnlyList<string> names;
         private readonly float[] boundaries;
         private readonly VisualElement rotor;
@@ -226,10 +227,12 @@ namespace AnimeWheel.Presentation
         private readonly Label count;
         private readonly List<Label> labels = new();
 
-        public WheelGraphic(AppThemes theme, IReadOnlyList<string> names, bool elimination, IReadOnlyList<int> weights)
+        public WheelGraphic(AppThemes theme, IReadOnlyList<string> names, bool elimination,
+            IReadOnlyList<int> weights, IReadOnlyList<Color> colors)
         {
             this.theme = theme;
             this.names = names;
+            this.colors = colors;
             boundaries = new float[names.Count + 1];
             long total = 0;
             foreach (int weight in weights)
@@ -292,9 +295,9 @@ namespace AnimeWheel.Presentation
             count.style.color = theme[Role.Gold];
             for (int i = 0; i < labels.Count; i++)
             {
-                Color fill = SectorColor(i);
-                float luminance = fill.r * 0.299f + fill.g * 0.587f + fill.b * 0.114f;
-                labels[i].style.color = luminance > 0.65f ? new Color(0.08f, 0.04f, 0.1f) : Color.white;
+                Color fill = colors[i].linear;
+                float luminance = fill.r * 0.2126f + fill.g * 0.7152f + fill.b * 0.0722f;
+                labels[i].style.color = luminance > 0.19f ? new Color(0.08f, 0.04f, 0.1f) : Color.white;
             }
             rotor.MarkDirtyRepaint();
             rim.MarkDirtyRepaint();
@@ -311,8 +314,8 @@ namespace AnimeWheel.Presentation
         {
             Vector2 center = new(size / 2f, size / 2f);
             float diameter = Mathf.Max(0, size - 30f);
-            float radius = diameter * 0.325f;
-            float width = diameter * 0.292f;
+            float radius = diameter * (1f + HubRatio) / 4f;
+            float width = diameter * ((1f - HubRatio) / 2f - 0.039f);
             float height = Mathf.Clamp(size / 8.2f, 25f, 55f);
             for (int i = 0; i < labels.Count; i++)
             {
@@ -326,15 +329,16 @@ namespace AnimeWheel.Presentation
                 label.style.top = middle.y - height / 2f;
                 label.style.width = width;
                 label.style.height = height;
-                label.style.fontSize = Mathf.Clamp(diameter / 32f, 10f, 18f);
+                label.style.fontSize = Mathf.Clamp(diameter / 28f, 11f, 21f);
                 label.style.rotate = new Rotate(new Angle(degrees));
             }
 
-            caption.style.display = diameter < 250f ? DisplayStyle.None : DisplayStyle.Flex;
-            caption.style.top = center.y - diameter * 0.075f;
-            caption.style.fontSize = Mathf.Clamp(diameter / 27f, 10f, 21f);
-            float countSize = Mathf.Clamp(diameter / 9.6f, 12f, 53f);
-            count.style.top = center.y - countSize * (diameter < 250f ? 0.62f : 0.19f);
+            bool showCaption = diameter >= 355f;
+            caption.style.display = showCaption ? DisplayStyle.Flex : DisplayStyle.None;
+            caption.style.top = center.y - diameter * 0.071f;
+            caption.style.fontSize = Mathf.Clamp(diameter / 33f, 10f, 20f);
+            float countSize = Mathf.Clamp(diameter / (names.Count >= 1000 ? 13f : 10.5f), 12f, 49f);
+            count.style.top = center.y - countSize * (showCaption ? 0.25f : 0.62f);
             count.style.fontSize = countSize;
             RefreshColors();
         }
@@ -350,7 +354,7 @@ namespace AnimeWheel.Presentation
             {
                 float start = -90f + boundaries[i];
                 float finish = -90f + boundaries[i + 1];
-                pen.fillColor = SectorColor(i);
+                pen.fillColor = colors[i];
                 pen.BeginPath();
                 if (names.Count > 1)
                     pen.MoveTo(center);
@@ -401,7 +405,7 @@ namespace AnimeWheel.Presentation
             pen.Stroke();
         }
 
-        private Color SectorColor(int index) => SectorColor(theme, index, names.Count);
+        // The 16-step loading indicator keeps its continuous gradient.
 
         internal static Color SectorColor(AppThemes theme, int index, int count)
         {

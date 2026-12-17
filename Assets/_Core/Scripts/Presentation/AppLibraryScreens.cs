@@ -124,6 +124,7 @@ namespace AnimeWheel.Presentation
                 foreach (CatalogTitle sample in sampleTitles)
                     if (SampleHistory.Any(session => session.Winner == sample.Name))
                         winners.Add(sample.Id);
+            winners.UnionWith(VisibleCatalog().Where(t => t.ManualWin).Select(t => t.Id));
             return winners;
         }
 
@@ -181,9 +182,29 @@ namespace AnimeWheel.Presentation
                 filters.Add(choice);
             }
             main.Add(filters);
-            main.Add(rows);
-            layout.Add(main);
-            layout.Add(detail);
+            if (compact)
+            {
+                main.Add(rows);
+                layout.Add(main);
+                layout.Add(detail);
+            }
+            else
+            {
+                content.AddToClassList("catalog-page");
+                layout.AddToClassList("catalog-layout");
+                var listScroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                listScroll.AddToClassList("scroll-page");
+                listScroll.Add(rows);
+                main.Add(listScroll);
+                layout.Add(main);
+                var editorScroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                editorScroll.AddToClassList("split-side");
+                editorScroll.AddToClassList("catalog-side");
+                detail.RemoveFromClassList("split-side");
+                detail.RemoveFromClassList("catalog-side");
+                editorScroll.Add(detail);
+                layout.Add(editorScroll);
+            }
             content.Add(layout);
             RefreshCatalogRows(rows, detail);
         }
@@ -230,7 +251,7 @@ namespace AnimeWheel.Presentation
                 if (!hasTitles)
                     empty.Add(Actions(Button("Импорт TXT", () => OpenImport(), "gold", "upload")));
                 target.Add(empty);
-                RefreshCatalogDetails(details, null);
+                RefreshCatalogDetails(details, null, RenderPage);
                 themes.Apply(target);
                 return;
             }
@@ -238,7 +259,8 @@ namespace AnimeWheel.Presentation
             AddTable("Могут участвовать", matches.Where(t => !t.Frozen && !winners.Contains(t.Id)).ToArray());
             AddTable("Замороженные", matches.Where(t => t.Frozen).ToArray());
             AddTable("Уже выпадали", matches.Where(t => !t.Frozen && winners.Contains(t.Id)).ToArray());
-            RefreshCatalogDetails(details, matches.Contains(catalogSelection) ? catalogSelection : null);
+            RefreshCatalogDetails(details, matches.Contains(catalogSelection) ? catalogSelection : null,
+                () => RefreshCatalogRows(target, details));
             themes.Apply(target);
 
             void AddTable(string label, CatalogTitle[] group)
@@ -270,6 +292,7 @@ namespace AnimeWheel.Presentation
                         catalogSelection = title;
                         catalogDetailsVisible = true;
                         RefreshCatalogRows(target, details, title);
+                        if (compact) pageScroll?.schedule.Execute(() => pageScroll?.ScrollTo(details));
                     });
                     row.AddToClassList("table-row");
                     row.AddToClassList("edge");
@@ -321,7 +344,7 @@ namespace AnimeWheel.Presentation
             return icon;
         }
 
-        private void RefreshCatalogDetails(VisualElement target, CatalogTitle selection)
+        private void RefreshCatalogDetails(VisualElement target, CatalogTitle selection, Action refresh)
         {
             target.Clear();
             target.EnableInClassList("hidden", compact && (selection == null || !catalogDetailsVisible));
@@ -340,7 +363,7 @@ namespace AnimeWheel.Presentation
                 close.tooltip = "Свернуть карточку";
                 detail.Add(close);
             }
-            BuildCatalogEditor(detail, selection, RenderPage);
+            BuildCatalogEditor(detail, selection, refresh);
             target.Add(detail);
             themes.Apply(target);
         }
@@ -401,6 +424,23 @@ namespace AnimeWheel.Presentation
 
             detail.Add(FieldLine("Советчики", advisers));
             detail.Add(FieldLine("Группы", pack));
+            var previousWin = title == null ? null : database.Data.Sessions.LastOrDefault(session =>
+                session.Winner >= 0 && session.Candidates[session.Winner].Id == title.Id);
+            if (previousWin != null)
+            {
+                bool exact = DateTime.TryParse(previousWin.WonAt, out DateTime when);
+                if (!exact) DateTime.TryParse(previousWin.Created, out when);
+                string label = exact ? "Победа" : "Победная сессия от";
+                detail.Add(Text($"{label} {when.ToLocalTime():dd.MM.yyyy}", "gold-text"));
+            }
+            var marked = SettingSwitch("Выпадал вне колеса", title?.ManualWin == true);
+            var winDate = Field(title?.ManualWinDate ?? "");
+            winDate.textEdition.placeholder = "ГГГГ-ММ-ДД";
+            var dateLine = FieldLine("Дата (необязательно)", winDate);
+            dateLine.EnableInClassList("hidden", !marked.value);
+            marked.RegisterValueChangedCallback(evt => dateLine.EnableInClassList("hidden", !evt.newValue));
+            detail.Add(marked);
+            detail.Add(dateLine);
 
             Label error = Text(string.Empty, "notice", "error-text", "error-edge", "hidden");
             detail.Add(error);
@@ -436,6 +476,10 @@ namespace AnimeWheel.Presentation
                     message = "Введите название тайтла.";
                 else if (VisibleCatalog().Any(other => other != title && LibraryKey(other.Name) == LibraryKey(titleName)))
                     message = "Тайтл с таким названием уже в базе.";
+                else if (marked.value && !string.IsNullOrWhiteSpace(winDate.value) &&
+                    (!DateTime.TryParseExact(winDate.value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out DateTime day) || day > DateTime.Today))
+                    message = "Укажите прошедшую дату или сегодня в формате ГГГГ-ММ-ДД.";
                 else if (groups.Any(group => !GroupNameAvailable(group, database.Data.FindGroup(group))))
                     message = "Название группы совпадает с паком или системным пунктом.";
                 if (message != null)
@@ -449,6 +493,8 @@ namespace AnimeWheel.Presentation
                 if (!ChangeData(() =>
                 {
                     entry.Name = titleName;
+                    entry.ManualWin = marked.value;
+                    entry.ManualWinDate = marked.value ? winDate.value.Trim() : "";
                     entry.Advisers = MergeLibraryAdvisers(string.Empty, advisers.value);
                     StoreTitle(entry);
                     SetTitleGroups(entry, groups);

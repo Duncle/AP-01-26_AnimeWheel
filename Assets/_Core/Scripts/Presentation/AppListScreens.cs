@@ -275,6 +275,12 @@ namespace AnimeWheel.Presentation
                 else
                 {
                     existing.Frozen |= title.Frozen;
+                    if (title.ManualWin)
+                    {
+                        existing.ManualWin = true;
+                        if (string.IsNullOrEmpty(existing.ManualWinDate))
+                            existing.ManualWinDate = title.ManualWinDate;
+                    }
                     existing.Advisers = MergeLibraryAdvisers(existing.Advisers, title.Advisers);
                     ids.Add(title.Id, existing.Id);
                 }

@@ -101,6 +101,7 @@ namespace AnimeWheel.Application
             WheelSession session = Active;
             if (session?.Id != sessionId || !session.Apply(number))
                 return false;
+            if (session.Winner >= 0) session.WonAt = DateTime.UtcNow.ToString("O");
             store.Save();
             return true;
         }
@@ -122,6 +123,8 @@ namespace AnimeWheel.Application
                 session.Apply(session.Pending.Number);
             if (session.Active)
                 session.Interrupted = true;
+            else if (session.Winner >= 0)
+                session.WonAt = DateTime.UtcNow.ToString("O");
         }
 
         private void EnsureWritable()

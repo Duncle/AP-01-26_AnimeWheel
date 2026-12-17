@@ -67,6 +67,7 @@ namespace AnimeWheel.Domain
     {
         public string Id;
         public string Created;
+        public string WonAt;
         public string Pack;
         public string SourceGroupId;
         public WheelMode Mode;

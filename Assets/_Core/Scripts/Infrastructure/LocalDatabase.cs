@@ -15,6 +15,8 @@ namespace AnimeWheel.Infrastructure
         public string Name;
         public string Advisers;
         public string Status;
+        public bool ManualWin;
+        public string ManualWinDate = "";
         public string Started = "";
         public string Finished = "";
         public string Pack;
@@ -101,7 +103,7 @@ namespace AnimeWheel.Infrastructure
             if (Version == CurrentVersion && Groups != null)
                 return;
             if (Version != 1)
-                throw new InvalidDataException("Неизвестный формат базы Anime Wheel.");
+                throw new InvalidDataException("Неизвестный формат базы The Колесо.");
             Groups = new List<CatalogGroup>();
             foreach (CatalogTitle title in Titles)
             {
@@ -188,7 +190,7 @@ namespace AnimeWheel.Infrastructure
         {
             AnimeData data = JsonUtility.FromJson<AnimeData>(json);
             if (data == null || data.Titles == null || data.Packs == null || data.Sessions == null)
-                throw new InvalidDataException("Неизвестный формат базы Anime Wheel.");
+                throw new InvalidDataException("Неизвестный формат базы The Колесо.");
             data.Upgrade();
             return data;
         }

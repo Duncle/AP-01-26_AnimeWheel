@@ -24,7 +24,7 @@ namespace AnimeWheel.Infrastructure
         {
             Backup backup = JsonUtility.FromJson<Backup>(text.Trim().TrimStart('\ufeff'));
             if (backup == null || backup.Kind != Kind || backup.Format != 1 || backup.Data == null)
-                throw new FormatException("Ожидается полная резервная копия Anime Wheel формата 1.");
+                throw new FormatException("Ожидается полная резервная копия The Колесо формата 1.");
             AnimeData data = backup.Data;
             if (data.Titles == null || data.Packs == null || data.Groups == null || data.Sessions == null)
                 throw new FormatException("В копии отсутствует обязательный раздел.");

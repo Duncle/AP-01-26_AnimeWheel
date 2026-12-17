@@ -217,6 +217,7 @@ namespace AnimeWheel.Presentation
     internal sealed class WheelGraphic : VisualElement
     {
         private readonly AppThemes theme;
+        internal const float HubRatio = 0.323f;
         private readonly IReadOnlyList<string> names;
         private readonly float[] boundaries;
         private readonly VisualElement rotor;
@@ -380,7 +381,7 @@ namespace AnimeWheel.Presentation
 
             pen.fillColor = theme[Role.Background];
             pen.BeginPath();
-            pen.Arc(center, radius * 0.323f, 0, 360);
+            pen.Arc(center, radius * HubRatio, 0, 360);
             pen.ClosePath();
             pen.Fill();
             pen.Stroke();

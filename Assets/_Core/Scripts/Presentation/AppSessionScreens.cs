@@ -697,6 +697,9 @@ namespace AnimeWheel.Presentation
             graphic.SetAngle(rotation);
             var slot = Element("wheel-slot");
             slot.Add(graphic);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            AttachWheelCenter(graphic, slot, sectors.Count);
+#endif
             slot.RegisterCallback<GeometryChangedEvent>(_ => FitWheel());
             void FitWheel()
             {

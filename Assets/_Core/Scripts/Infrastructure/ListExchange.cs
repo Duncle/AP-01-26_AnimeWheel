@@ -241,7 +241,8 @@ namespace AnimeWheel.Infrastructure
             {
                 WriteRow(output, "group", group.Id, group.Name, "", "", "", "", "", "", "");
                 foreach (string id in group.TitleIds)
-                    WriteRow(output, "member", id, "", "", "", "", "", "", "", group.Id);
+                    WriteRow(output, "member", id, "", group.WeightOf(id).ToString(CultureInfo.InvariantCulture),
+                        "", "", "", "", "", group.Id);
             }
             for (int i = 0; i < data.Packs.Count; i++)
             {
@@ -263,6 +264,7 @@ namespace AnimeWheel.Infrastructure
                 var title = new CatalogTitle(entry.Name, entry.Adviser);
                 catalog.Titles.Add(title);
                 catalog.AddToGroup(title, group.Trim());
+                catalog.FindGroup(group).SetWeight(title.Id, entry.Weight);
             }
             return catalog;
         }
@@ -312,6 +314,8 @@ namespace AnimeWheel.Infrastructure
                         if (!groups.TryGetValue(values[9], out CatalogGroup owner))
                             throw CsvError(row, "группа участника отсутствует.");
                         owner.TitleIds.Add(id);
+                        if (!string.IsNullOrEmpty(values[3]))
+                            owner.SetWeight(id, ParticipantWeight(values[3], row.Line));
                         break;
                     case "pack":
                         var pack = new TextPack { Name = values[2] };
@@ -366,7 +370,9 @@ namespace AnimeWheel.Infrastructure
             {
                 if (group == null || string.IsNullOrWhiteSpace(group.Name) || string.IsNullOrWhiteSpace(group.Id) ||
                     !groupIds.Add(group.Id) || !names.Add(AnimeData.NameKey(group.Name)) || group.TitleIds == null ||
-                    group.TitleIds.Any(id => !ids.Contains(id)) || group.TitleIds.Distinct().Count() != group.TitleIds.Count)
+                    group.TitleIds.Any(id => !ids.Contains(id)) || group.TitleIds.Distinct().Count() != group.TitleIds.Count ||
+                    group.Weights != null && (group.Weights.Any(w => w == null || !group.TitleIds.Contains(w.Id) ||
+                        w.Value is < 1 or > 1000) || group.Weights.Select(w => w.Id).Distinct().Count() != group.Weights.Count))
                     throw new FormatException("В копии каталога есть некорректная группа или ссылка на тайтл.");
             }
             foreach (TextPack pack in data.Packs)

@@ -407,3 +407,18 @@
 .subset-tags { margin-top: 8px; }
 .button.subset-tag { max-width: 100%; margin: 0 7px 7px 0; }
 .button.subset-tag > .icon { width: 15px; height: 15px; margin: 0 0 0 7px; }
+
+.pack-card { flex-basis: 210px; min-width: 190px; margin-bottom: 8px; }
+.pack-title { min-width: 0; max-width: 100%; flex-shrink: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pack-actions { flex-shrink: 0; margin-top: 6px; }
+.pack-actions > .icon-only { margin-left: 4px; }
+.compact .pack-actions { margin-top: 0; margin-left: 6px; }
+.compact .pack-card { min-width: 0; flex-basis: auto; }
+.participant-source > .search { flex-grow: 0; }
+.pack-row { padding: 4px 0; border-bottom-width: 1px; min-height: 28px; }
+.pack-row > .pack-weight { width: 70px; flex-shrink: 0; margin-left: 8px; -unity-text-align: middle-center; }
+.pack-row > .pack-remove { width: 38px; flex-shrink: 0; margin-left: 5px; }
+.pack-items { margin-top: 5px; }
+.field.pack-input { margin-top: 7px; height: 110px; }
+.compact .pack-row > .pack-weight { width: 61px; }
+.compact .participant-selection { margin-top: 10px; }

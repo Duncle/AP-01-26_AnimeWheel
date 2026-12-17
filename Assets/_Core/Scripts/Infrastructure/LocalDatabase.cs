@@ -35,6 +35,23 @@ namespace AnimeWheel.Infrastructure
         public string Id = Guid.NewGuid().ToString("N");
         public string Name;
         public List<string> TitleIds = new();
+        public List<CandidateWeight> Weights = new();
+
+        public int WeightOf(string id) => Weights?.Find(item => item.Id == id)?.Value ?? 1;
+
+        public void SetWeight(string id, int value)
+        {
+            Weights ??= new List<CandidateWeight>();
+            Weights.RemoveAll(item => item.Id == id);
+            if (value != 1)
+                Weights.Add(new CandidateWeight { Id = id, Value = value });
+        }
+
+        public void SetMembers(List<string> ids)
+        {
+            TitleIds = ids;
+            Weights?.RemoveAll(item => !ids.Contains(item.Id));
+        }
     }
 
     [Serializable]

@@ -399,7 +399,7 @@ namespace AnimeWheel.Presentation
         }
 
         private VisualElement choicePopup;
-        private ChoiceField choiceAnchor;
+        private Button choiceAnchor;
 
         private sealed class ChoiceField : Button
         {
@@ -450,7 +450,10 @@ namespace AnimeWheel.Presentation
             choiceAnchor = null;
         }
 
-        private void OpenChoices(ChoiceField field, string[] options)
+        private void OpenChoices(ChoiceField field, string[] options) =>
+            OpenChoices(field, options, field.value, field.Choose);
+
+        private void OpenChoices(Button field, string[] options, string current, Action<string> select)
         {
             CloseChoices();
             choiceAnchor = field;
@@ -467,7 +470,7 @@ namespace AnimeWheel.Presentation
             menu.AddToClassList("edge");
             shade.Add(menu);
             Rect rect = app.WorldToLocal(field.worldBound);
-            float width = Mathf.Min(Mathf.Max(rect.width, 175), app.layout.width - 16);
+            float width = Mathf.Min(Mathf.Max(rect.width, current == null ? 211 : 175), app.layout.width - 16);
             float below = app.layout.height - rect.yMax - 12;
             float height = Mathf.Min(options.Length * 40 + 10, 290);
             bool above = below < height && rect.yMin > below;
@@ -482,11 +485,11 @@ namespace AnimeWheel.Presentation
             var items = new List<Button>();
             foreach (string option in options)
             {
-                bool active = option == field.value;
+                bool active = option == current;
                 var item = Button(option, () =>
                 {
                     CloseChoices();
-                    field.Choose(option);
+                    select(option);
                 }, active ? "primary" : "flat", active ? "check" : null);
                 item.AddToClassList("choice-item");
                 item.AddToClassList("edge");
@@ -494,7 +497,7 @@ namespace AnimeWheel.Presentation
                 items.Add(item);
             }
             themes.Apply(shade);
-            int index = Math.Max(0, Array.IndexOf(options, field.value));
+            int index = Math.Max(0, Array.IndexOf(options, current));
             void FocusChoice()
             {
                 items[index].Focus();

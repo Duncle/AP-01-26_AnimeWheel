@@ -19,9 +19,22 @@ namespace AnimeWheel.Presentation
             subset.Clear();
         }
 
-        private List<WheelCandidate> PackEntries() =>
-            FindTextPack(sessionPack)?.Entries.Select(CopyCandidate).ToList()
-            ?? GroupMembers(sessionPack).Select(Candidate).ToList();
+        private List<WheelCandidate> PackEntries() => ReadPack(sessionPack);
+
+        private List<WheelCandidate> ReadPack(string name)
+        {
+            var text = FindTextPack(name);
+            if (text != null)
+                return text.Entries.Select(CopyCandidate).ToList();
+
+            var group = database.Data.FindGroup(name);
+            return GroupMembers(name).Select(title =>
+            {
+                var item = Candidate(title);
+                item.Weight = group?.WeightOf(title.Id) ?? 1;
+                return item;
+            }).ToList();
+        }
 
         private List<WheelCandidate> SelectedEntries() => EligibleEntries(out _, out _, out _);
 

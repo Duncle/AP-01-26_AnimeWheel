@@ -44,7 +44,10 @@ namespace AnimeWheel.Presentation
             foreach (CatalogGroup group in database.Data.Groups)
             {
                 if (!selected.Contains(LibraryKey(group.Name)))
+                {
                     group.TitleIds.Remove(title.Id);
+                    group.SetWeight(title.Id, 1);
+                }
             }
             foreach (string name in names)
                 database.Data.AddToGroup(title, name);
@@ -141,7 +144,9 @@ namespace AnimeWheel.Presentation
                 {
                     CatalogGroup entry = group ?? database.Data.AddGroup(value);
                     entry.Name = value;
-                    entry.TitleIds = selected;
+                    entry.SetMembers(selected);
+                        if (previous != null)
+                            RenamePresetSource(previous, value);
                 }))
                     return;
                 if (previous != null && previous == sessionPack)
@@ -288,7 +293,10 @@ namespace AnimeWheel.Presentation
                 {
                     string id = ids[sourceId];
                     if (members.Add(id))
+                    {
                         target.TitleIds.Add(id);
+                        target.SetWeight(id, source.WeightOf(sourceId));
+                    }
                 }
             }
             foreach (TextPack pack in incoming.Packs)

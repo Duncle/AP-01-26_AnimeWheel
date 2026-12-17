@@ -129,8 +129,7 @@ namespace AnimeWheel.Presentation
             {
                 int count = database.Data.Packs.Find(item => LibraryKey(item.Name) == LibraryKey(pack))?.Entries.Count
                     ?? GroupMembers(pack).Count();
-                if (count > 0)
-                    packList.Add(PackCard(pack, $"{count} вариантов"));
+                packList.Add(PackCard(pack, count));
             }
             if (packList.childCount > 0)
                 packs.Add(packList);
@@ -149,15 +148,24 @@ namespace AnimeWheel.Presentation
             content.Add(tail);
         }
 
-        private VisualElement PackCard(string pack, string count)
+        private VisualElement PackCard(string pack, int count)
         {
             var card = Card("pack-card");
-            card.Add(Text($"{pack} · {count}", "strong"));
-            card.Add(Button("Выбрать", () =>
+            var name = Text($"{pack} · {count} вариантов", "strong", "pack-title");
+            name.enableRichText = false;
+            name.tooltip = pack;
+            card.Add(name);
+            var actions = Row("pack-actions");
+            card.Add(actions);
+            var choose = Button("Выбрать", () =>
             {
                 PrepareSession(pack, NormalMode);
                 Navigate(Screen.Session);
-            }, "gold"));
+            }, "gold");
+            choose.SetEnabled(count > 0);
+            actions.Add(choose);
+            if (FindTextPack(pack) != null || database.Data.FindGroup(pack) != null)
+                actions.Add(PackMenu(pack));
             return card;
         }
 
@@ -214,7 +222,9 @@ namespace AnimeWheel.Presentation
             database.Data.Packs.Find(pack => LibraryKey(pack.Name) == LibraryKey(name));
 
         private bool HasImportedWeights(string name) =>
-            (name == OwnPack ? importedDraft : FindTextPack(name)?.Entries)?.Any(item => item.Weight != 1) == true;
+            name == OwnPack ? importedDraft?.Any(item => item.Weight != 1) == true
+                : FindTextPack(name)?.Entries.Any(item => item.Weight != 1) == true ||
+                  database.Data.FindGroup(name)?.Weights?.Count > 0;
 
         private void BuildSession(VisualElement content)
         {
@@ -530,6 +540,7 @@ namespace AnimeWheel.Presentation
                             entry.Advisers = MergeLibraryAdvisers(entry.Advisers, candidate.Adviser);
                             StoreTitle(entry);
                             database.Data.AddToGroup(entry, title);
+                            database.Data.FindGroup(title).SetWeight(entry.Id, candidate.Weight);
                         }
                     }
                     else

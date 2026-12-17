@@ -24,6 +24,7 @@ namespace AnimeWheel.Infrastructure
             public string Message = "";
             public float Volume = 70;
             public float Megabytes = 0;
+            public bool Shuffle = false;
             public bool Playing = false;
             public bool Busy = false;
             public bool Folders = false;
@@ -32,6 +33,8 @@ namespace AnimeWheel.Infrastructure
         private State state = new();
         public IReadOnlyList<MusicTrack> Tracks => state.Tracks;
         public MusicTrack Current => Tracks.FirstOrDefault(track => track.Id == state.Selected);
+        public bool Shuffle => state.Shuffle;
+        public void ToggleShuffle() => Command("shuffle");
         public bool Playing => state.Playing;
         public float Volume => state.Volume;
         public float Position => AnimeWheelAudioPosition();

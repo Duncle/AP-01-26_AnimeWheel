@@ -99,6 +99,14 @@ namespace AnimeWheel.Presentation
             controls.Add(previous);
             controls.Add(toggle);
             controls.Add(next);
+            var shuffle = Button("", () =>
+            {
+                music.ToggleShuffle();
+                RenderPage();
+            }, music.Shuffle ? "primary" : "flat", "shuffle",
+                music.Shuffle ? "Выключить случайный порядок" : "Перемешать треки");
+            shuffle.SetEnabled(music.Tracks.Count > 1 || music.Shuffle);
+            controls.Add(shuffle);
             return controls;
         }
 
@@ -201,9 +209,11 @@ namespace AnimeWheel.Presentation
         {
             if (!HasTrack || musicLoading)
                 return;
-            int current = music.Tracks.ToList().IndexOf(music.Current);
-            int next = (current + offset + music.Tracks.Count) % music.Tracks.Count;
-            _ = PlayTrack(music.Tracks[next], true);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            music.Command(offset < 0 ? "previous" : "next");
+#else
+            _ = PlayTrack(music.Adjacent(offset), true);
+#endif
         }
 
         private async Task PlayTrack(MusicTrack track, bool fromBeginning)

@@ -33,6 +33,7 @@ namespace AnimeWheel.Infrastructure
         {
             public List<MusicTrack> Tracks = new();
             public string Selected;
+            public bool Shuffle;
             public float Volume = 70;
             public float Position;
         }
@@ -59,6 +60,35 @@ namespace AnimeWheel.Infrastructure
 
         public IReadOnlyList<MusicTrack> Tracks => playlist.Tracks;
         public MusicTrack Current => playlist.Tracks.Find(track => track.Id == playlist.Selected) ?? playlist.Tracks.FirstOrDefault();
+        private readonly List<MusicTrack> queue = new();
+        private readonly System.Random random = new();
+        public bool Shuffle => playlist.Shuffle;
+
+        public void ToggleShuffle()
+        {
+            playlist.Shuffle = !Shuffle;
+            queue.Clear();
+            Save();
+        }
+
+        public MusicTrack Adjacent(int offset)
+        {
+            var order = playlist.Tracks;
+            if (Shuffle)
+            {
+                if (queue.Count != Tracks.Count || !queue.Contains(Current))
+                {
+                    queue.Clear();
+                    queue.Add(Current);
+                    foreach (var track in Tracks)
+                        if (track != Current)
+                            queue.Insert(random.Next(1, queue.Count + 1), track);
+                }
+                order = queue;
+            }
+            return order[(order.IndexOf(Current) + offset + order.Count) % order.Count];
+        }
+
         public bool Playing => source.isPlaying;
         public bool ContinueAfterEnd { get; private set; }
         public float Volume => Mathf.Clamp(playlist.Volume, 0, 100);
@@ -152,6 +182,7 @@ namespace AnimeWheel.Infrastructure
         {
             File.Delete(FilePath(track));
             bool current = Current == track;
+            queue.Clear();
             playlist.Tracks.Remove(track);
             if (current)
             {

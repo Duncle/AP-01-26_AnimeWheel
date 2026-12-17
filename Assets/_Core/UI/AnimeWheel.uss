@@ -328,7 +328,7 @@
 .compact .only-desktop { display: none; }
 .compact .only-mobile { display: flex; }
 .compact .player { padding: 4px 7px; min-height: 49px; }
-.compact .player-track { width: 30%; }
+.compact .player-track { width: 27%; flex-shrink: 1; }
 .compact .player-track .icon { width: 17px; height: 17px; margin-right: 4px; }
 .compact .player-track-name { font-size: 12px; }
 .compact .player-controls .button { margin: 0 1px; min-width: 25px; padding: 3px; }

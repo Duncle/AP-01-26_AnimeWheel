@@ -5,7 +5,7 @@ window.AnimeWheelMusic = (() => {
     const audio = new Audio();
     audio.preload = "metadata";
     const state = {
-        Tracks: [], Selected: "", Message: "", Megabytes: 0, Playing: false, Volume: 70,
+        Tracks: [], Shuffle: false, Selected: "", Message: "", Megabytes: 0, Playing: false, Volume: 70,
         Busy: true, Folders: "webkitdirectory" in document.createElement("input")
     };
     const types = { mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg" };
@@ -21,7 +21,7 @@ window.AnimeWheelMusic = (() => {
         if (!db) return;
         try {
             localStorage.setItem(key, JSON.stringify({
-                selected: state.Selected, volume: state.Volume, position
+                selected: state.Selected, shuffle: state.Shuffle, volume: state.Volume, position
             }));
         } catch { /* Playback is still available if the browser blocks preferences. */ }
     }
@@ -143,6 +143,26 @@ window.AnimeWheelMusic = (() => {
     audio.onerror = () => {
         if (url) notify("Браузер не смог воспроизвести трек.");
     };
+    // Keep a separate playback order so the library and exported ZIP stay in import order.
+    let queue = [];
+    function step(offset) {
+        if (!state.Tracks.length) return;
+        let order = state.Tracks;
+        if (state.Shuffle) {
+            if (queue.length !== order.length || !queue.some(t => t.Id === state.Selected)) {
+                queue = order.filter(t => t.Id !== state.Selected);
+                for (let i = queue.length - 1; i > 0; --i) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [queue[i], queue[j]] = [queue[j], queue[i]];
+                }
+                queue.unshift(order.find(t => t.Id === state.Selected));
+            }
+            order = queue;
+        }
+        const index = order.findIndex(t => t.Id === state.Selected);
+        select(order[(index + offset + order.length) % order.length].Id, 0, true).catch(failure);
+    }
+
     audio.onended = () => {
         const index = state.Tracks.findIndex(t => t.Id === state.Selected);
         if (index < 0) return;
@@ -150,7 +170,7 @@ window.AnimeWheelMusic = (() => {
             position = audio.currentTime = 0;
             save();
         } else {
-            select(state.Tracks[(index + 1) % state.Tracks.length].Id, 0, true).catch(failure);
+            step(1);
         }
     };
     window.addEventListener("pagehide", save);
@@ -212,6 +232,7 @@ window.AnimeWheelMusic = (() => {
         const index = state.Tracks.findIndex(t => t.Id === id);
         if (index < 0) return;
         await write(state.Tracks[index], null);
+        queue = [];
         state.Tracks.splice(index, 1);
         if (id === state.Selected) {
             const next = state.Tracks[index] || state.Tracks[0];
@@ -225,6 +246,7 @@ window.AnimeWheelMusic = (() => {
         state.Tracks = (await read("tracks")).sort((a, b) => a.Order - b.Order);
         let settings;
         try { settings = JSON.parse(localStorage.getItem(key)); } catch {}
+        state.Shuffle = settings?.shuffle === true;
         volume(Number.isFinite(settings?.volume) ? settings.volume : 70);
         const selected = state.Tracks.find(t => t.Id === settings?.selected);
         const offset = selected && settings.position > 0 && settings.position < selected.Duration ? settings.position : 0;
@@ -327,6 +349,17 @@ window.AnimeWheelMusic = (() => {
     function command(action, id, value) {
         switch (action) {
             case "init": run("", initialize); break;
+            case "shuffle":
+                state.Shuffle = !state.Shuffle;
+                queue = [];
+                save();
+                notify();
+                break;
+            case "previous":
+            case "next":
+                enableSound();
+                step(action === "next" ? 1 : -1);
+                break;
             case "play":
                 enableSound();
                 if (id !== state.Selected || !url) select(id, 0, true).catch(failure);

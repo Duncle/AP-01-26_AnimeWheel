@@ -99,6 +99,13 @@ namespace AnimeWheel.Presentation
                     Polygon(6, 4, 10, 4, 10, 20, 6, 20);
                     Polygon(14, 4, 18, 4, 18, 20, 14, 20);
                     break;
+                case "shuffle":
+                    Line(2, 6, 6, 6, 16, 18, 22, 18);
+                    Line(18, 14, 22, 18, 18, 22);
+                    Line(2, 18, 6, 18, 9, 14.4f);
+                    Line(13, 9.6f, 16, 6, 22, 6);
+                    Line(18, 2, 22, 6, 18, 10);
+                    break;
                 case "previous":
                     Polygon(19, 4, 8, 12, 19, 20);
                     Line(4, 4, 4, 20);

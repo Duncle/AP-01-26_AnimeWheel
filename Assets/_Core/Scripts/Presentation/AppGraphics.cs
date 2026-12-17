@@ -225,7 +225,7 @@ namespace AnimeWheel.Presentation
         private readonly VisualElement rim;
         private readonly Label caption;
         private readonly Label count;
-        private readonly List<Label> labels = new();
+        private readonly List<(VisualElement Box, Label Outline, Label Text)> labels = new();
 
         public WheelGraphic(AppThemes theme, IReadOnlyList<string> names, bool elimination,
             IReadOnlyList<int> weights, IReadOnlyList<Color> colors)
@@ -252,14 +252,24 @@ namespace AnimeWheel.Presentation
             {
                 foreach (string name in names)
                 {
-                    var label = new Label(name.Replace('\n', ' ').Replace('\r', ' '))
+                    // UI Toolkit centres the outline on glyph edges. Draw the full bold face over it.
+                    var box = new VisualElement { pickingMode = PickingMode.Ignore };
+                    box.style.position = Position.Absolute;
+                    rotor.Add(box);
+                    labels.Add((box, Layer(), Layer()));
+
+                    Label Layer()
                     {
-                        enableRichText = false,
-                        pickingMode = PickingMode.Ignore
-                    };
-                    label.AddToClassList("sector-label");
-                    labels.Add(label);
-                    rotor.Add(label);
+                        var label = new Label(name.Replace('\n', ' ').Replace('\r', ' '))
+                        {
+                            enableRichText = false,
+                            pickingMode = PickingMode.Ignore
+                        };
+                        label.AddToClassList("absolute");
+                        label.AddToClassList("sector-label");
+                        box.Add(label);
+                        return label;
+                    }
                 }
             }
 
@@ -297,7 +307,9 @@ namespace AnimeWheel.Presentation
             {
                 Color fill = colors[i].linear;
                 float luminance = fill.r * 0.2126f + fill.g * 0.7152f + fill.b * 0.0722f;
-                labels[i].style.color = luminance > 0.19f ? new Color(0.08f, 0.04f, 0.1f) : Color.white;
+                bool dark = luminance > 0.24f;
+                labels[i].Text.style.color = dark ? Color.black : Color.white;
+                labels[i].Outline.style.color = labels[i].Outline.style.unityTextOutlineColor = dark ? Color.white : Color.black;
             }
             rotor.MarkDirtyRepaint();
             rim.MarkDirtyRepaint();
@@ -314,8 +326,9 @@ namespace AnimeWheel.Presentation
         {
             Vector2 center = new(size / 2f, size / 2f);
             float diameter = Mathf.Max(0, size - 30f);
-            float radius = diameter * (1f + HubRatio) / 4f;
-            float width = diameter * ((1f - HubRatio) / 2f - 0.039f);
+            float inset = Mathf.Clamp(diameter * 0.037f, 9f, 28f);
+            float width = diameter * (1f - HubRatio) / 2f - inset - diameter * 0.015f;
+            float radius = diameter / 2f - inset - width / 2f;
             float height = Mathf.Clamp(size / 8.2f, 25f, 55f);
             for (int i = 0; i < labels.Count; i++)
             {
@@ -323,13 +336,15 @@ namespace AnimeWheel.Presentation
                 float degrees = -90f + (boundaries[i + 1] + boundaries[i]) / 2f;
                 float radians = degrees * Mathf.Deg2Rad;
                 var middle = center + new Vector2(Mathf.Cos(radians), Mathf.Sin(radians)) * radius;
-                Label label = labels[i];
+                var label = labels[i].Box;
                 label.style.display = span < 15f || diameter < 170f ? DisplayStyle.None : DisplayStyle.Flex;
                 label.style.left = middle.x - width / 2f;
                 label.style.top = middle.y - height / 2f;
                 label.style.width = width;
                 label.style.height = height;
-                label.style.fontSize = Mathf.Clamp(diameter / 28f, 11f, 21f);
+                float fontSize = Mathf.Clamp(diameter / 28f, 11f, 21f);
+                labels[i].Text.style.fontSize = labels[i].Outline.style.fontSize = fontSize;
+                labels[i].Outline.style.unityTextOutlineWidth = fontSize * 0.11f;
                 label.style.rotate = new Rotate(new Angle(degrees));
             }
 
@@ -343,27 +358,67 @@ namespace AnimeWheel.Presentation
             RefreshColors();
         }
 
+        // gradient-32.svg uses white at 44% / 22%, the original hue, then black at
+        // 4% / 14% / 29%. Extend the highlight to our smaller hub.
+        private static readonly float[] Stops = { HubRatio - 0.01f, 0.353f, 0.49f, 0.68f, 0.84f, 0.94f, 1f };
+        private static readonly float[] Light = { 0.44f, 0.44f, 0.22f, 0, -0.04f, -0.14f, -0.29f };
+
+        private int Segments(int i) => Mathf.Max(1, Mathf.CeilToInt((boundaries[i + 1] - boundaries[i]) / 2f));
+
         private void DrawSectors(MeshGenerationContext context)
         {
             if (names.Count == 0 || !GetGeometry(out Vector2 center, out float radius))
                 return;
-            Painter2D pen = context.painter2D;
-            pen.lineWidth = 0.6f;
-            pen.strokeColor = new Color(1f, 1f, 1f, 0.43f);
+
+            // One mesh for all sectors. Each radial strip shares vertices along the arc.
+            int strips = 0;
+            for (int i = 0; i < names.Count; i++)
+                strips += Segments(i);
+            int rings = Stops.Length;
+            var mesh = context.Allocate((strips + names.Count) * rings, strips * (rings - 1) * 6);
+            int vertex = 0;
             for (int i = 0; i < names.Count; i++)
             {
-                float start = -90f + boundaries[i];
-                float finish = -90f + boundaries[i + 1];
-                pen.fillColor = colors[i];
-                pen.BeginPath();
-                if (names.Count > 1)
-                    pen.MoveTo(center);
-                pen.Arc(center, radius, start, finish);
-                pen.ClosePath();
-                pen.Fill();
-                if (names.Count is > 1 and <= 24)
-                    pen.Stroke();
+                int segments = Segments(i);
+                for (int step = 0; step <= segments; step++)
+                {
+                    float angle = Mathf.Lerp(boundaries[i], boundaries[i + 1], (float)step / segments);
+                    float radians = (angle - 90f) * Mathf.Deg2Rad;
+                    var ray = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians)) * radius;
+                    for (int k = 0; k < rings; k++, vertex++)
+                    {
+                        Vector2 point = center + ray * Stops[k];
+                        mesh.SetNextVertex(new Vertex
+                        {
+                            position = new Vector3(point.x, point.y, Vertex.nearZ),
+                            tint = Color.Lerp(colors[i], Light[k] > 0 ? Color.white : Color.black, Mathf.Abs(Light[k]))
+                        });
+                        if (step == 0 || k == 0)
+                            continue;
+                        mesh.SetNextIndex((ushort)(vertex - rings - 1));
+                        mesh.SetNextIndex((ushort)(vertex - rings));
+                        mesh.SetNextIndex((ushort)vertex);
+                        mesh.SetNextIndex((ushort)vertex);
+                        mesh.SetNextIndex((ushort)(vertex - 1));
+                        mesh.SetNextIndex((ushort)(vertex - rings - 1));
+                    }
+                }
             }
+
+            if (names.Count is < 2 or > 32)
+                return;
+            Painter2D pen = context.painter2D;
+            pen.lineWidth = Mathf.Clamp(radius / 204f, 0.7f, 2.5f);
+            pen.strokeColor = theme[Role.Background];
+            pen.BeginPath();
+            for (int i = 0; i < names.Count; i++)
+            {
+                float radians = (boundaries[i] - 90f) * Mathf.Deg2Rad;
+                var ray = new Vector2(Mathf.Cos(radians), Mathf.Sin(radians)) * radius;
+                pen.MoveTo(center + ray * HubRatio);
+                pen.LineTo(center + ray);
+            }
+            pen.Stroke();
         }
 
         private void DrawRim(MeshGenerationContext context)

@@ -81,6 +81,7 @@ namespace AnimeWheel.Presentation
                 theme.colors = migrated;
             }
             ResolvePalette();
+            CacheLoadingTheme();
         }
 
         public AppTheme Current => saved.custom.Find(theme => theme.id == saved.active) ?? builtIn;
@@ -313,10 +314,31 @@ namespace AnimeWheel.Presentation
             return hex.Length == 7 && hex[0] == '#' && ColorUtility.TryParseHtmlString(hex, out color);
         }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void AnimeWheelSetLoadingTheme(string colors);
+#endif
+
+        private void CacheLoadingTheme()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            const int sectorCount = 16;
+            var colors = new List<string>
+            {
+                ColorHex((int)Role.Background), ColorHex((int)Role.Text),
+                ColorHex((int)Role.Gold), ColorHex((int)Role.Accent)
+            };
+            for (int i = 0; i < sectorCount; i++)
+                colors.Add("#" + ColorUtility.ToHtmlStringRGB(WheelGraphic.SectorColor(this, i, sectorCount)));
+            AnimeWheelSetLoadingTheme(string.Join(",", colors));
+#endif
+        }
+
         private void Save()
         {
             PlayerPrefs.SetString(StorageKey, JsonUtility.ToJson(saved));
             PlayerPrefs.Save();
+            CacheLoadingTheme();
         }
     }
 }

@@ -5,25 +5,178 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{{ PRODUCT_NAME }}}</title>
   <style>
-    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #21112c; }
-    body { font: 16px system-ui, sans-serif; color: #fff; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #21112e; }
+    body { font: 16px system-ui, sans-serif; }
     #unity-canvas { display: block; width: 100%; height: 100%; }
-    #loading { position: fixed; inset: auto 0 0; text-align: center; }
-    #loading-text:empty { display: none; }
+    #loading {
+      --size: min(74vw, 51vh, 420px);
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      color: var(--text);
+      background-color: var(--background);
+      background-image: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent) 17%, transparent), transparent 72%);
+    }
+    @supports (height: 1dvh) {
+      #loading { --size: min(74vw, 51dvh, 420px); }
+    }
     #loading[hidden] { display: none; }
-    #progress { display: block; width: 100%; height: 4px; border: 0; accent-color: #c581f9; }
+    .loader-content { position: relative; width: var(--size); }
+    .loader-title {
+      position: absolute;
+      bottom: 112%;
+      width: 100%;
+      margin: 0;
+      font-size: calc(var(--size) * .132);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -.045em;
+      white-space: nowrap;
+    }
+    .loader-title em { color: var(--gold); font: italic bold 1.04em Georgia, serif; }
+    #wheel {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: var(--background);
+      box-shadow: 0 12px 42px #0005, 0 0 36px color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    #wheel::after, #percent {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid var(--gold);
+    }
+    #wheel::after {
+      content: "";
+      background: radial-gradient(circle closest-side, #0006 30%, transparent 78%, #fff1 100%);
+    }
+    .rotor { position: absolute; inset: 0; }
+    #sectors { display: block; width: 100%; height: 100%; animation: turn 36s linear infinite; }
+    #sectors path {
+      stroke: var(--background);
+      stroke-width: .65;
+      opacity: .16;
+      transition: opacity .16s ease-out;
+    }
+    #sectors .lit { opacity: 1; }
+    #percent {
+      z-index: 1;
+      inset: 31%;
+      display: grid;
+      place-items: center;
+      background: var(--background);
+      color: var(--gold);
+      font-size: calc(var(--size) * .108);
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -.04em;
+      box-shadow: 0 0 18px #0005;
+    }
+    #loading-text { max-width: 24em; padding: 1em; }
+    #loading.finished .rotor { animation: finish-turn .68s cubic-bezier(.36, 0, .16, 1) forwards; }
+    #loading.finished #wheel { animation: flash .78s ease-in-out forwards; }
+    #loading.finished { animation: reveal .52s .48s ease-in-out forwards; }
+    @keyframes turn { to { transform: rotate(1turn); } }
+    @keyframes finish-turn { to { transform: rotate(72deg); } }
+    @keyframes flash {
+      0%, 100% { filter: brightness(1); }
+      54% { filter: brightness(1.7) drop-shadow(0 0 24px var(--gold)); transform: scale(1.045); }
+    }
+    @keyframes reveal { to { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      #sectors, #loading.finished .rotor, #loading.finished #wheel { animation: none; }
+      #loading.finished { animation-duration: .2s; animation-delay: .1s; }
+      #sectors path { transition: none; }
+    }
   </style>
 </head>
 <body>
   <canvas id="unity-canvas" tabindex="-1" aria-label="Колесо выбора"></canvas>
-  <div id="loading" role="status">
-    <span id="loading-text"></span>
-    <progress id="progress" max="1" value="0" aria-label="Ход загрузки"></progress>
+  <div id="loading">
+    <div class="loader-content">
+      <h1 class="loader-title"><em>The</em> Колесо</h1>
+      <div id="wheel" role="progressbar" aria-label="Загрузка" aria-valuenow="0">
+        <div class="rotor" aria-hidden="true">
+          <svg id="sectors" viewBox="-100 -100 200 200"></svg>
+        </div>
+        <div id="percent">0%</div>
+      </div>
+    </div>
+    <div id="loading-text" role="alert" hidden></div>
   </div>
   <script>
     const canvas = document.getElementById("unity-canvas");
     const loading = document.getElementById("loading");
-    const progress = document.getElementById("progress");
+    const wheel = document.getElementById("wheel");
+    const percent = document.getElementById("percent");
+    const sectors = document.getElementById("sectors");
+    const sectorCount = 16;
+
+    function loadingColors() {
+      try {
+        const saved = localStorage.getItem("AnimeWheel.loading.v1:" + location.pathname)?.split(",");
+        if (saved?.length === sectorCount + 4 && saved.every(color => /^#[0-9a-f]{6}$/i.test(color)))
+          return saved;
+      } catch {
+        // A private browsing context may disallow local storage.
+      }
+      // AppThemes' built-in colors and WheelGraphic's 16 sectors for the first visit.
+      return [
+        "#21112e", "#fbf2ff", "#ffdc72", "#c485f5",
+        "#ffd41a", "#ffaf21", "#ff8a28", "#fe6838",
+        "#fa4e5a", "#f6337d", "#df289c", "#be24ba",
+        "#9d20d8", "#6934e0", "#3548e9", "#1064e4",
+        "#0b8ec7", "#06b8a9", "#43ca7e", "#a1cf4c"
+      ];
+    }
+    const [background, text, gold, accent, ...colors] = loadingColors();
+    for (const [name, color] of Object.entries({background, text, gold, accent}))
+      loading.style.setProperty("--" + name, color);
+    const angle = 2 * Math.PI / sectorCount;
+    const wedge = "M0 0 L0 -100 A100 100 0 0 1 " + (100 * Math.sin(angle)) + " " + (-100 * Math.cos(angle)) + " Z";
+    colors.forEach((color, index) => {
+      const sector = document.createElementNS(sectors.namespaceURI, "path");
+      sector.setAttribute("d", wedge);
+      sector.setAttribute("fill", color);
+      sector.setAttribute("transform", "rotate(" + index * 360 / sectorCount + ")");
+      sectors.appendChild(sector);
+    });
+
+    let target = 0;
+    let displayed = 0;
+    let lit = 0;
+    let frame = 0;
+    let lastFrame = 0;
+    let failed = false;
+    function advance(now) {
+      frame = 0;
+      // Smooth out jumps on cached launches without skipping sectors after a long frame.
+      const step = Math.min(100 / sectorCount, Math.max(0, now - lastFrame) / 8);
+      lastFrame = now;
+      displayed = Math.min(target, displayed + step);
+      percent.textContent = Math.floor(displayed) + "%";
+      wheel.setAttribute("aria-valuenow", Math.floor(displayed));
+      const count = Math.floor(displayed * sectorCount / 100);
+      while (lit < count) sectors.children[lit++].classList.add("lit");
+      if (displayed < target) frame = requestAnimationFrame(advance);
+      if (displayed === 100) {
+        loading.addEventListener("animationend", event => {
+          if (event.animationName === "reveal") loading.hidden = true;
+        });
+        loading.classList.add("finished");
+      }
+    }
+    function updateProgress(value) {
+      if (failed || value <= target) return;
+      target = value;
+      if (!frame) {
+        lastFrame = performance.now();
+        frame = requestAnimationFrame(advance);
+      }
+    }
     const config = {
       arguments: [],
 #if PROGRESSIVE_ASSET_LOADING
@@ -49,18 +202,28 @@
       autoSyncPersistentDataPath: true
     };
     function showLoadError() {
-      document.getElementById("loading-text").textContent = "Не удалось загрузить приложение. Обновите страницу.";
-      progress.hidden = true;
+      failed = true;
+      cancelAnimationFrame(frame);
+      document.querySelector(".loader-content").hidden = true;
+      const message = document.getElementById("loading-text");
+      message.textContent = "Не удалось загрузить приложение. Обновите страницу.";
+      message.hidden = false;
     }
+    const menuReady = new Promise(resolve =>
+      window.addEventListener("anime-wheel-menu-ready", resolve, { once: true }));
     const loader = document.createElement("script");
     loader.src = "Build/{{{ LOADER_FILENAME }}}";
     loader.onerror = showLoadError;
-    loader.onload = () => createUnityInstance(canvas, config, value => {
-      progress.value = value;
-    }).then(() => { loading.hidden = true; }).catch(error => {
-      console.error(error);
-      showLoadError();
-    });
+    loader.onload = async () => {
+      try {
+        await createUnityInstance(canvas, config, value => updateProgress(Math.min(99, Math.floor(value * 100))));
+        await menuReady;
+        updateProgress(100);
+      } catch (error) {
+        console.error(error);
+        showLoadError();
+      }
+    };
     document.body.appendChild(loader);
   </script>
 </body>

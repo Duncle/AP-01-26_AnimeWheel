@@ -12,6 +12,17 @@ namespace AnimeWheel.Bootstrap
         private AnimeWheelUi ui;
         private TextFileExchange files;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void AnimeWheelMenuReady();
+
+        private System.Collections.IEnumerator Start()
+        {
+            yield return new WaitForEndOfFrame();
+            AnimeWheelMenuReady();
+        }
+#endif
+
         private void OnEnable()
         {
             files = new TextFileExchange(gameObject.name);

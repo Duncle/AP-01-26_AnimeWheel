@@ -12,13 +12,19 @@ namespace AnimeWheel.Presentation
 {
     internal sealed partial class AnimeWheelUi
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        private WebMusicLibrary music;
+#else
         private MusicLibrary music;
+#endif
         private IVisualElementScheduledItem musicTick;
         private IVisualElementScheduledItem saveMusicSettings;
         private Slider seekControl;
         private Label musicPosition;
         private bool musicLoading;
+#if !UNITY_WEBGL || UNITY_EDITOR
         private bool musicImporting;
+#endif
         private string musicMessage;
         private double trackStarted;
 
@@ -117,7 +123,11 @@ namespace AnimeWheel.Presentation
 
         private void InitializeMusic()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            music = new WebMusicLibrary();
+#else
             music = new MusicLibrary();
+#endif
             volume = music.Volume;
             musicTick = app.schedule.Execute(UpdatePlayback).Every(200);
         }
@@ -137,8 +147,22 @@ namespace AnimeWheel.Presentation
 
         private void UpdatePlayback()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (music.Refresh())
+            {
+                volume = music.Volume;
+                if (currentScreen == Screen.Music)
+                    RenderPage();
+                else
+                {
+                    BuildPlayer();
+                    themes.Apply(player);
+                }
+            }
+#endif
             if (music.Current == null || musicLoading)
                 return;
+#if !UNITY_WEBGL || UNITY_EDITOR
             if (music.ContinueAfterEnd && !music.Playing && Time.realtimeSinceStartupAsDouble - trackStarted > 0.3)
             {
                 if (music.Tracks.Count > 1)
@@ -152,6 +176,7 @@ namespace AnimeWheel.Presentation
                 }
             }
 
+#endif
             if (currentScreen == Screen.Music && seekControl != null && musicPosition != null)
             {
                 seekControl.SetValueWithoutNotify(music.Position);
@@ -209,6 +234,21 @@ namespace AnimeWheel.Presentation
         private void OpenMusicImport()
         {
             VisualElement dialog = Dialog("Добавить треки");
+#if UNITY_WEBGL && !UNITY_EDITOR
+            dialog.Add(Text("Выберите один или несколько файлов MP3, WAV или OGG. Доступные форматы зависят от браузера.", "muted"));
+            dialog.Add(Text("Музыка хранится в этом браузере. Очистка данных сайта удалит треки. Сохраните ZIP для переноса или восстановления.", "notice", "edge"));
+            void Pick(string action)
+            {
+                CloseOverlay();
+                music.Command(action);
+            }
+            var actions = Actions(Button("Выбрать файлы", () => Pick("files"), "primary", "upload"));
+            if (music.Folders)
+                actions.Add(Button("Выбрать папку", () => Pick("folder"), "gold", "catalog"));
+            dialog.Add(actions);
+            dialog.Add(Button("Добавить треки из ZIP", () => Pick("archive"), "", "upload"));
+            themes.Apply(dialog);
+#else
             TextField paths = Field("", true);
             paths.textEdition.placeholder = "Путь к файлу на каждой строке";
             dialog.Add(paths);
@@ -246,8 +286,10 @@ namespace AnimeWheel.Presentation
                 _ = ImportMusic(files, status);
             }, "primary"));
             themes.Apply(dialog);
+#endif
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         private async Task ImportMusic(string[] files, Label status)
         {
             if (musicImporting || disposed)
@@ -289,6 +331,7 @@ namespace AnimeWheel.Presentation
             }
         }
 
+#endif
         private void BuildMusic(VisualElement content)
         {
             var back = Button("Вернуться к колесу", () => Navigate(Screen.Wheel), "gold", "arrow-left");
@@ -301,6 +344,20 @@ namespace AnimeWheel.Presentation
             seekControl = null;
             musicPosition = null;
             var list = Card("music-list");
+#if UNITY_WEBGL && !UNITY_EDITOR
+            add.SetEnabled(!music.Busy);
+            if (compact)
+                list.Add(Button("Добавить треки", OpenMusicImport, "primary", "add"));
+            var export = Button("Скачать ZIP", () => music.Command("export"), "gold", "download");
+            export.SetEnabled(!music.Busy && HasTrack);
+            list.Add(Actions(Text($"{music.Tracks.Count} треков · {music.Megabytes:0.##} МБ", "grow", "muted"), export));
+            if (!string.IsNullOrEmpty(music.Message))
+            {
+                var message = Text(music.Message, "notice", "edge");
+                message.enableRichText = false;
+                list.Add(message);
+            }
+#endif
             VisualElement header = Element("table-row", "edge");
             header.Add(Text("Трек"));
             header.Add(Text("Длительность", "music-length"));
@@ -325,12 +382,16 @@ namespace AnimeWheel.Presentation
                 {
                     try
                     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                        music.Remove(track);
+#else
                         bool playing = current && music.Playing;
                         music.Remove(track);
                         if (playing && HasTrack)
                             _ = PlayTrack(music.Current, true);
                         else
                             RenderPage();
+#endif
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                     {
@@ -362,9 +423,11 @@ namespace AnimeWheel.Presentation
 
             layout.Add(list);
             content.Add(layout);
+#if !UNITY_WEBGL || UNITY_EDITOR
             Button addCompact = Button("Добавить треки", OpenMusicImport, "primary", "add");
             addCompact.AddToClassList("only-mobile");
             content.Add(Actions(addCompact));
+#endif
         }
 
         private static string Clock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";

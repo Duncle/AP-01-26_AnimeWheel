@@ -25,7 +25,8 @@ namespace AnimeWheel.Presentation
         private int groupSize = 4;
         private string minimumSeconds = "8";
         private string maximumSeconds = "8";
-        private bool customDuration;
+        private bool uniformDuration;
+        private int sessionTab;
         private bool includeWatched = true;
         private bool animeDraft;
         private bool useWeights;
@@ -174,9 +175,9 @@ namespace AnimeWheel.Presentation
             CatalogGroup source = database.Data.Groups.Find(group => group.Id == session.SourceGroupId);
             PrepareSession(source?.Name ?? session.Pack, ModeName(session.Mode));
             groupSize = session.GroupSize;
-            customDuration = session.MinimumSeconds > 0;
-            minimumSeconds = customDuration ? session.MinimumSeconds.ToString() : "8";
-            maximumSeconds = customDuration ? session.MaximumSeconds.ToString() : "8";
+            uniformDuration = session.MinimumSeconds > 0;
+            minimumSeconds = uniformDuration ? session.MinimumSeconds.ToString() : "8";
+            maximumSeconds = uniformDuration ? session.MaximumSeconds.ToString() : "8";
             includeWatched = session.IncludeWatched;
             animeDraft = session.AnimeSource;
             startAutomatic = session.Automatic;
@@ -214,8 +215,33 @@ namespace AnimeWheel.Presentation
         private void BuildSession(VisualElement content)
         {
             Header(content, "Новая сессия", Button("Пресеты", OpenPresets, "gold", "settings"));
-            var layout = Element("split");
-            var primary = Element("split-main");
+            content.AddToClassList("session-page");
+            var layout = Element("session-columns");
+            var primary = SessionColumn();
+            var secondary = SessionColumn();
+            if (compact)
+            {
+                content.Add(Tabs(new[] { "Участники", "Настройки" }, sessionTab, i =>
+                {
+                    sessionTab = i;
+                    RenderPage();
+                }));
+                layout.Add(sessionTab == 0 ? primary : secondary);
+            }
+            else
+            {
+                layout.Add(primary);
+                secondary.AddToClassList("session-right");
+                layout.Add(secondary);
+            }
+            content.Add(layout);
+
+            static ScrollView SessionColumn()
+            {
+                var column = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                column.AddToClassList("session-column");
+                return column;
+            }
             var setup = Card();
             string[] packs = PackNames();
             if (!packs.Contains(sessionPack))
@@ -242,6 +268,8 @@ namespace AnimeWheel.Presentation
                 var asAnime = SettingSwitch("Сопоставить с каталогом", animeDraft);
                 asAnime.RegisterValueChangedCallback(evt => { animeDraft = evt.newValue; RenderPage(); });
                 setup.Add(asAnime);
+                if (animeDraft)
+                    setup.Add(Text("Сверяем по названию, объединяем дубли и советчиков, исключаем замороженные тайтлы.", "small", "muted"));
             }
             if (anime)
             {
@@ -258,18 +286,6 @@ namespace AnimeWheel.Presentation
                 sessionMode = Modes[index];
                 RenderPage();
             }));
-            var duration = SettingSwitch("Своя длительность", customDuration);
-            duration.RegisterValueChangedCallback(evt => { customDuration = evt.newValue; RenderPage(); });
-            rules.Add(duration);
-            if (customDuration)
-            {
-                var min = Field(minimumSeconds);
-                var max = Field(maximumSeconds);
-                min.RegisterValueChangedCallback(evt => minimumSeconds = evt.newValue);
-                max.RegisterValueChangedCallback(evt => maximumSeconds = evt.newValue);
-                rules.Add(FieldLine("От, секунд", min));
-                rules.Add(FieldLine("До, секунд", max));
-            }
             if (sessionMode == TournamentMode)
                 rules.Add(FieldLine("Размер группы", Dropdown(groupSize.ToString(),
                     Enumerable.Range(2, 15).Select(value => value.ToString()).ToArray(), value =>
@@ -277,32 +293,30 @@ namespace AnimeWheel.Presentation
                         groupSize = int.Parse(value);
                         RenderPage();
                     })));
-            if (!customDuration && sessionMode != NormalMode)
-                rules.Add(Button("Настроить тайминги", () => OpenTimingEditor(sessionMode == TournamentMode), "gold"));
+            BuildDuration(rules);
             var auto = SettingSwitch("Автопрокрутка", startAutomatic);
             auto.RegisterValueChangedCallback(evt => startAutomatic = evt.newValue);
             rules.Add(auto);
             var weighted = SettingSwitch("Учитывать веса", useWeights);
             weighted.RegisterValueChangedCallback(evt => { useWeights = evt.newValue; RenderPage(); });
             rules.Add(weighted);
-            primary.Add(rules);
-            layout.Add(primary);
+            secondary.Add(rules);
 
-            var overview = Card("split-side");
+            var overview = Card();
             overview.Add(Text("Предпросмотр", "section-title"));
             var total = Text("", "strong");
             var previewNames = Text("", "muted");
             var estimate = Text("", "small", "muted");
-            overview.Add(total);
             overview.Add(previewNames);
-            overview.Add(estimate);
             var weightRows = Element();
             overview.Add(weightRows);
-            overview.Add(Rule());
+            primary.Add(overview);
+            var random = Card();
+            secondary.Add(random);
             var external = SettingSwitch("Использовать RANDOM.ORG", useExternalRandom);
             external.RegisterValueChangedCallback(evt => useExternalRandom = evt.newValue);
-            overview.Add(external);
-            AddRandomStatus(overview);
+            random.Add(external);
+            AddRandomStatus(random);
             var error = Text("", "error-text", "small", "hidden");
             Button start = Button("Запустить", () =>
             {
@@ -311,7 +325,7 @@ namespace AnimeWheel.Presentation
                 if (entries.Count < (mode == WheelMode.Ordinary ? 1 : 2) || entries.Count > 1000)
                     error.text = "Проверьте число допущенных участников. Максимум 1000.";
                 else if (!ReadDuration(out int min, out int max))
-                    error.text = $"Введите диапазон от 1 до {SpinTimings.Limit(mode)} секунд.";
+                    error.text = DurationError(mode);
                 else if (entries.Any(item => item.Weight < 1 || item.Weight > 1000))
                     error.text = "Вес должен быть целым числом от 1 до 1000.";
                 else
@@ -322,10 +336,14 @@ namespace AnimeWheel.Presentation
                 error.RemoveFromClassList("hidden");
             }, "primary", "play");
             start.AddToClassList("prominent");
-            overview.Add(Actions(start));
-            overview.Add(error);
-            layout.Add(overview);
-            content.Add(layout);
+            var summary = Row("session-summary");
+            var info = Element("grow");
+            info.Add(total);
+            info.Add(estimate);
+            summary.Add(info);
+            summary.Add(start);
+            content.Add(error);
+            content.Add(summary);
 
             input?.RegisterValueChangedCallback(evt => { Draft = evt.newValue; RefreshPreview(); });
             foreach (TextField field in rules.Query<TextField>().ToList())
@@ -339,6 +357,10 @@ namespace AnimeWheel.Presentation
                 previewNames.text = anime
                     ? $"Заморожено: {frozen} · Уже выпадали: {watched}"
                     : string.Join("\n", entries.Take(5).Select(ListExchange.TitleLine));
+                bool valid = ReadDuration(out _, out _);
+                error.EnableInClassList("hidden", valid);
+                if (!valid)
+                    error.text = DurationError((WheelMode)Array.IndexOf(Modes, sessionMode));
                 if (entries.Count <= 1000 && ReadDuration(out int min, out int max))
                 {
                     var projection = WheelSession.Estimate((WheelMode)Array.IndexOf(Modes, sessionMode), entries.Count,
@@ -347,6 +369,7 @@ namespace AnimeWheel.Presentation
                 }
                 else
                     estimate.text = "";
+                previewNames.EnableInClassList("hidden", !anime && useWeights);
                 if (useWeights)
                     BuildWeightRows(weightRows, entries);
             }
@@ -388,8 +411,28 @@ namespace AnimeWheel.Presentation
         private bool ReadDuration(out int min, out int max)
         {
             min = max = 0;
-            return !customDuration || (int.TryParse(minimumSeconds, out min) && int.TryParse(maximumSeconds, out max) &&
+            if (UseStages)
+                return EffectiveTimings().Valid();
+            return (int.TryParse(minimumSeconds, out min) && int.TryParse(maximumSeconds, out max) &&
                 min >= 1 && max >= min && max <= SpinTimings.Limit((WheelMode)Array.IndexOf(Modes, sessionMode)));
+        }
+
+        private string DurationError(WheelMode mode) => UseStages && mode == WheelMode.Elimination
+            ? "Пороги от 1000 до 2 по убыванию. Время от 1 до 300 с, к финалу только растёт."
+            : $"Введите диапазон от 1 до {SpinTimings.Limit(mode)} секунд.";
+
+        // An unfinished edit on another tab must not invalidate the current draw.
+        private SpinTimings EffectiveTimings()
+        {
+            var result = spinTimings.Copy();
+            var defaults = new SpinTimings();
+            if ((!UseStages || sessionMode != TournamentMode) &&
+                !new SpinTimings { Tournament = result.Tournament }.Valid())
+                result.Tournament = defaults.Tournament;
+            if ((!UseStages || sessionMode != EliminationMode) &&
+                !new SpinTimings { Elimination = result.Elimination }.Valid())
+                result.Elimination = defaults.Elimination;
+            return result;
         }
 
         private List<WheelCandidate> DraftCandidates(bool anime)
@@ -526,7 +569,7 @@ namespace AnimeWheel.Presentation
         {
             if (randomBusy)
                 return;
-            WheelSession next = WheelSession.Create(entries, pack, mode, size, min, max, spinTimings, true);
+            WheelSession next = WheelSession.Create(entries, pack, mode, size, min, max, currentScreen == Screen.Session ? EffectiveTimings() : new SpinTimings(), true);
             next.SourceGroupId = database.Data.FindGroup(pack)?.Id;
             next.Automatic = auto;
             if (currentScreen == Screen.Session)

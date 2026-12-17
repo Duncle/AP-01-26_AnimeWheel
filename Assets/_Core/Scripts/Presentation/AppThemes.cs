@@ -228,14 +228,18 @@ namespace AnimeWheel.Presentation
             // USS supplies the default. Runtime palettes need the per-field override in Unity 6.
 #pragma warning disable CS0618
             if (element is TextField field)
+            {
                 field.textSelection.cursorColor = this[Role.Gold];
+                var highlight = this[Role.Accent];
+                highlight.a = .38f;
+                field.textSelection.selectionColor = highlight;
+            }
 #pragma warning restore CS0618
             if (element is ThemeIcon or BracketGraphic)
                 element.MarkDirtyRepaint();
 
             if (element.ClassListContains("unity-base-text-field__input") ||
-                element.ClassListContains("unity-base-popup-field__input") ||
-                element.ClassListContains("unity-scroller"))
+                element.ClassListContains("unity-toggle__checkmark"))
             {
                 element.style.backgroundColor = this[Role.Panel];
                 SetBorder(element, this[Role.Border]);
@@ -247,8 +251,8 @@ namespace AnimeWheel.Presentation
                 element.style.backgroundColor = this[Role.Accent];
                 SetBorder(element, this[Role.Text]);
             }
-            if (element.ClassListContains("unity-base-popup-field__arrow"))
-                element.style.unityBackgroundImageTintColor = this[Role.Text];
+            if (element.ClassListContains("unity-toggle__checkmark"))
+                element.style.unityBackgroundImageTintColor = this[Role.Gold];
             if (element.ClassListContains("active") && element.ClassListContains("tab"))
                 SetBorder(element, this[Role.Gold]);
 

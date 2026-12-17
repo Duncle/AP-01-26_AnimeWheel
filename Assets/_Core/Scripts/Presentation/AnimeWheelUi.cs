@@ -110,6 +110,7 @@ namespace AnimeWheel.Presentation
         {
             if (evt.target != app || evt.newRect.width <= 0)
                 return;
+            CloseChoices();
             bool useCompact = evt.newRect.width < CompactWidth;
             app.EnableInClassList("short-window", evt.newRect.height < 630);
             if (compact != useCompact)
@@ -124,7 +125,9 @@ namespace AnimeWheel.Presentation
         {
             if (evt.keyCode != KeyCode.Escape)
                 return;
-            if (!overlay.ClassListContains("hidden"))
+            if (choicePopup != null)
+                CloseChoices();
+            else if (!overlay.ClassListContains("hidden"))
                 CloseOverlay();
             else if (menuOpen)
                 SetMenu(false);
@@ -158,7 +161,7 @@ namespace AnimeWheel.Presentation
             float previous = resetScroll ? 0f : pageScroll?.scrollOffset.y ?? 0f;
             page.Clear();
             var content = Element("page-content");
-            if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && !compact)
+            if (currentScreen is Screen.Wheel or Screen.Session || currentScreen == Screen.Bracket && !compact)
             {
                 pageScroll = null;
                 page.Add(content);
@@ -395,12 +398,116 @@ namespace AnimeWheel.Presentation
             return row;
         }
 
-        private static DropdownField Dropdown(string value, string[] options, Action<string> change)
+        private VisualElement choicePopup;
+        private ChoiceField choiceAnchor;
+
+        private sealed class ChoiceField : Button
         {
-            var dropdown = new DropdownField(new List<string>(options), Array.IndexOf(options, value));
-            dropdown.AddToClassList("dropdown");
-            dropdown.RegisterValueChangedCallback(evt => change(evt.newValue));
-            return dropdown;
+            private readonly Label caption = Text("", "grow");
+            public string value { get; private set; }
+            public event Action<string> Changed;
+
+            public ChoiceField(string initial, Action<string> change)
+            {
+                AddToClassList("button");
+                AddToClassList("dropdown");
+                AddToClassList("panel");
+                AddToClassList("edge");
+                Add(caption);
+                Add(Text("▼", "small"));
+                Changed = change;
+                SetValueWithoutNotify(initial);
+            }
+
+            public void SetValueWithoutNotify(string next) => caption.text = value = next;
+
+            public void Choose(string next)
+            {
+                if (next == value)
+                    return;
+                SetValueWithoutNotify(next);
+                Changed?.Invoke(next);
+            }
+        }
+
+        private ChoiceField Dropdown(string value, string[] options, Action<string> change)
+        {
+            var field = new ChoiceField(value, change);
+            field.clicked += () => OpenChoices(field, options);
+            field.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                if (choiceAnchor == field)
+                    CloseChoices();
+            });
+            return field;
+        }
+
+        private void CloseChoices()
+        {
+            choicePopup?.RemoveFromHierarchy();
+            choicePopup = null;
+            choiceAnchor?.Focus();
+            choiceAnchor = null;
+        }
+
+        private void OpenChoices(ChoiceField field, string[] options)
+        {
+            CloseChoices();
+            choiceAnchor = field;
+            var shade = choicePopup = Element("choice-layer");
+            app.Add(shade);
+            shade.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.target == shade)
+                    CloseChoices();
+            });
+            var menu = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+            menu.AddToClassList("choice-menu");
+            menu.AddToClassList("panel");
+            menu.AddToClassList("edge");
+            shade.Add(menu);
+            Rect rect = app.WorldToLocal(field.worldBound);
+            float width = Mathf.Min(Mathf.Max(rect.width, 175), app.layout.width - 16);
+            float below = app.layout.height - rect.yMax - 12;
+            float height = Mathf.Min(options.Length * 40 + 10, 290);
+            bool above = below < height && rect.yMin > below;
+            menu.style.width = width;
+            menu.style.height = Mathf.Min(height, above ? rect.yMin - 12 : below);
+            menu.style.left = Mathf.Clamp(rect.x, 8, app.layout.width - width - 8);
+            if (above)
+                menu.style.bottom = app.layout.height - rect.yMin + 4;
+            else
+                menu.style.top = rect.yMax + 4;
+
+            var items = new List<Button>();
+            foreach (string option in options)
+            {
+                bool active = option == field.value;
+                var item = Button(option, () =>
+                {
+                    CloseChoices();
+                    field.Choose(option);
+                }, active ? "primary" : "flat", active ? "check" : null);
+                item.AddToClassList("choice-item");
+                item.AddToClassList("edge");
+                menu.Add(item);
+                items.Add(item);
+            }
+            themes.Apply(shade);
+            int index = Math.Max(0, Array.IndexOf(options, field.value));
+            void FocusChoice()
+            {
+                items[index].Focus();
+                menu.ScrollTo(items[index]);
+            }
+            menu.RegisterCallback<NavigationMoveEvent>(evt =>
+            {
+                index = (items.IndexOf(evt.target as Button) +
+                    (evt.direction == NavigationMoveEvent.Direction.Up ? -1 : 1) + items.Count) % items.Count;
+                FocusChoice();
+                evt.StopPropagation();
+            });
+            menu.schedule.Execute(FocusChoice);
         }
 
         private static VisualElement Card(params string[] classes)
@@ -485,21 +592,16 @@ namespace AnimeWheel.Presentation
             VisualElement themeCard = Card();
             content.Add(themeCard);
             themeCard.Add(Text("Оформление", "section-title"));
-            DropdownField selector = Dropdown(themes.Current.title, Array.Empty<string>(), _ => { });
-            selector.choices = new List<string>();
+            var names = new List<string>();
             var ids = new List<string>();
             foreach (AppTheme theme in themes.All)
             {
-                selector.choices.Add(theme.title);
+                names.Add(theme.title);
                 ids.Add(theme.id);
             }
-            selector.SetValueWithoutNotify(themes.Current.title);
-            selector.index = ids.IndexOf(themes.Current.id);
-            selector.RegisterValueChangedCallback(_ =>
+            ChoiceField selector = Dropdown(themes.Current.title, names.ToArray(), selected =>
             {
-                if (selector.index < 0)
-                    return;
-                themes.Select(ids[selector.index]);
+                themes.Select(ids[names.IndexOf(selected)]);
                 RenderPage();
             });
 

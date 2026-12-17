@@ -92,6 +92,7 @@ namespace AnimeWheel.Presentation
                 makeItem = () =>
                 {
                     var toggle = new Toggle();
+                    toggle.AddToClassList("group-choice");
                     toggle.RegisterValueChangedCallback(evt =>
                     {
                         if (!(toggle.userData is string id))
@@ -339,7 +340,7 @@ namespace AnimeWheel.Presentation
             const string csv = "CSV";
             const string txt = "TXT";
             string[] formats = jsonOnly ? new[] { json } : readText == null ? new[] { json, csv } : new[] { json, csv, txt };
-            DropdownField format = Dropdown(json, formats, _ => { });
+            ChoiceField format = Dropdown(json, formats, _ => { });
             TextField input = Field("", true);
             input.textEdition.placeholder = "Вставьте содержимое файла";
             Label preview = Text("", "notice", "edge");
@@ -382,7 +383,7 @@ namespace AnimeWheel.Presentation
             dialog.Add(preview);
             dialog.Add(Actions(Button("Отмена", CloseOverlay), confirm));
             input.RegisterValueChangedCallback(_ => Refresh());
-            format.RegisterValueChangedCallback(_ => Refresh());
+            format.Changed += _ => Refresh();
             destination?.RegisterValueChangedCallback(_ => Refresh());
             themes.Apply(dialog);
             Refresh();

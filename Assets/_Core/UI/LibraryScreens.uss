@@ -1,6 +1,6 @@
 .catalog-toolbar > .dropdown, .library-history-toolbar > .dropdown { margin: 0 0 8px; height: 36px; }
-.catalog-toolbar > .dropdown .unity-base-popup-field__input,
-.library-history-toolbar > .dropdown .unity-base-popup-field__input { margin: 0; height: 36px; }
+.catalog-section { margin: 5px 0 9px; }
+.catalog-table { margin-bottom: 14px; }
 .catalog-toolbar > .dropdown { width: 35%; }
 .catalog-filters { margin: 0 0 12px; }
 .catalog-filters > .catalog-filter { min-height: 31px; margin: 0 5px 5px 0; padding: 3px 8px; }

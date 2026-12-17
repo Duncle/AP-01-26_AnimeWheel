@@ -188,7 +188,7 @@ namespace AnimeWheel.Presentation
             RefreshCatalogRows(rows, detail);
         }
 
-        private DropdownField CatalogPacks(Action<string> change)
+        private ChoiceField CatalogPacks(Action<string> change)
         {
             string[] packs = new[] { AllCatalogPacks, NoCatalogPack }
                 .Concat(database.Data.Groups.Select(group => group.Name))
@@ -235,72 +235,82 @@ namespace AnimeWheel.Presentation
                 return;
             }
 
-            VisualElement table = Element("table", "edge", "catalog-table");
-            if (!compact)
-            {
-                VisualElement head = Element("table-row", "table-head", "raised", "edge");
-                Button sort = Button(catalogByName && catalogReverseName ? "Название ↓" : "Название ↑", () =>
-                {
-                    catalogReverseName = catalogByName && !catalogReverseName;
-                    catalogByName = true;
-                    RefreshCatalogRows(target, details);
-                }, "flat");
-                sort.AddToClassList("catalog-name-sort");
-                head.Add(sort);
-                foreach (string column in new[] { "Советчик", "Выпадал", "Допуск" })
-                    head.Add(Text(column));
-                table.Add(head);
-            }
-
-            foreach (CatalogTitle title in matches)
-            {
-                var row = new Button(() =>
-                {
-                    catalogSelection = title;
-                    catalogDetailsVisible = true;
-                    RefreshCatalogRows(target, details, title);
-                });
-                row.AddToClassList("table-row");
-                row.AddToClassList("edge");
-                row.AddToClassList("select-row");
-                row.AddToClassList("library-select-button");
-                bool won = winners.Contains(title.Id);
-                row.tooltip = title.Name;
-                if (title == catalogSelection && catalogDetailsVisible)
-                {
-                    row.AddToClassList("selected-row");
-                    row.AddToClassList("gold-edge");
-                    row.AddToClassList("raised");
-                }
-
-                if (compact)
-                {
-                    VisualElement labels = Element("catalog-cell-name");
-                    labels.Add(Text(title.Name, "strong"));
-                    string advisers = string.IsNullOrEmpty(title.Advisers) ? string.Empty : title.Advisers + " · ";
-                    labels.Add(Text(advisers + (won ? "Выпадал · Да" : "Выпадал · Нет"), "small", "muted"));
-                    row.Add(labels);
-                    if (title.Frozen)
-                        row.Add(CatalogFrostIcon());
-                    row.Add(Text("›", "catalog-chevron"));
-                }
-                else
-                {
-                    row.Add(Text(title.Name, "strong", "catalog-cell-name"));
-                    row.Add(Text(string.IsNullOrEmpty(title.Advisers) ? "—" : title.Advisers));
-                    VisualElement status = Element("catalog-table-cell");
-                    status.Add(LibraryChip(won ? "Да" : "Нет", won ? "gold-text" : null));
-                    row.Add(status);
-                    row.Add(Text(title.Frozen ? "Заморожен" : "Участвует",
-                        title.Frozen ? "gold-text" : "catalog-admission"));
-                }
-                table.Add(row);
-                if (title == focus)
-                    row.schedule.Execute(row.Focus);
-            }
-            target.Add(table);
+            AddTable("Могут участвовать", matches.Where(t => !t.Frozen && !winners.Contains(t.Id)).ToArray());
+            AddTable("Замороженные", matches.Where(t => t.Frozen).ToArray());
+            AddTable("Уже выпадали", matches.Where(t => !t.Frozen && winners.Contains(t.Id)).ToArray());
             RefreshCatalogDetails(details, matches.Contains(catalogSelection) ? catalogSelection : null);
             themes.Apply(target);
+
+            void AddTable(string label, CatalogTitle[] group)
+            {
+                if (group.Length == 0)
+                    return;
+                target.Add(Text($"{label} · {group.Length}", "card-title", "catalog-section"));
+                VisualElement table = Element("table", "edge", "catalog-table");
+                if (!compact)
+                {
+                    VisualElement head = Element("table-row", "table-head", "raised", "edge");
+                    Button sort = Button(catalogByName && catalogReverseName ? "Название ↓" : "Название ↑", () =>
+                    {
+                        catalogReverseName = catalogByName && !catalogReverseName;
+                        catalogByName = true;
+                        RefreshCatalogRows(target, details);
+                    }, "flat");
+                    sort.AddToClassList("catalog-name-sort");
+                    head.Add(sort);
+                    foreach (string column in new[] { "Советчик", "Выпадал", "Допуск" })
+                        head.Add(Text(column));
+                    table.Add(head);
+                }
+
+                foreach (CatalogTitle title in group)
+                {
+                    var row = new Button(() =>
+                    {
+                        catalogSelection = title;
+                        catalogDetailsVisible = true;
+                        RefreshCatalogRows(target, details, title);
+                    });
+                    row.AddToClassList("table-row");
+                    row.AddToClassList("edge");
+                    row.AddToClassList("select-row");
+                    row.AddToClassList("library-select-button");
+                    bool won = winners.Contains(title.Id);
+                    row.tooltip = title.Name;
+                    if (title == catalogSelection && catalogDetailsVisible)
+                    {
+                        row.AddToClassList("selected-row");
+                        row.AddToClassList("gold-edge");
+                        row.AddToClassList("raised");
+                    }
+
+                    if (compact)
+                    {
+                        VisualElement labels = Element("catalog-cell-name");
+                        labels.Add(Text(title.Name, "strong"));
+                        string advisers = string.IsNullOrEmpty(title.Advisers) ? string.Empty : title.Advisers + " · ";
+                        labels.Add(Text(advisers + (won ? "Выпадал · Да" : "Выпадал · Нет"), "small", "muted"));
+                        row.Add(labels);
+                        if (title.Frozen)
+                            row.Add(CatalogFrostIcon());
+                        row.Add(Text("›", "catalog-chevron"));
+                    }
+                    else
+                    {
+                        row.Add(Text(title.Name, "strong", "catalog-cell-name"));
+                        row.Add(Text(string.IsNullOrEmpty(title.Advisers) ? "—" : title.Advisers));
+                        VisualElement status = Element("catalog-table-cell");
+                        status.Add(LibraryChip(won ? "Да" : "Нет", won ? "gold-text" : null));
+                        row.Add(status);
+                        row.Add(Text(title.Frozen ? "Заморожен" : won ? "По настройке" : "Участвует",
+                            title.Frozen ? "gold-text" : "catalog-admission"));
+                    }
+                    table.Add(row);
+                    if (title == focus)
+                        row.schedule.Execute(row.Focus);
+                }
+                target.Add(table);
+            }
         }
 
         private ThemeIcon CatalogFrostIcon()

@@ -67,3 +67,39 @@ foreach (int n in new[] { 9, 17, 32, 63, 400, 1000 })
         Check(Weights(i).SequenceEqual(initial[i]), $"Historical odds changed for match {i + 1}");
     Console.WriteLine($"{n} participants OK");
 }
+
+// A uniform range overrides the stages. A zero range selects the saved timing rules.
+foreach (var mode in Enum.GetValues<WheelMode>())
+foreach (int uniform in new[] { 0, 7 })
+{
+    var entries = Enumerable.Range(1, 5).Select(i => new WheelCandidate
+        { Id = i.ToString(), Name = i.ToString(), Weight = 1 });
+    var spin = WheelSession.Create(entries, "audit", mode, 2, uniform, uniform, new SpinTimings(), true);
+    spin.ManifestHash = WheelAudit.ManifestHash(spin);
+    spin.FriendCode = "challenge";
+    spin.InitializeDraw(() => 4);
+    while (spin.Active)
+    {
+        var duration = spin.Duration();
+        if (uniform > 0)
+            Check(duration == (7, 7), "Uniform range was ignored");
+        else if (mode == WheelMode.Elimination)
+            Check(duration == (spin.Remaining >= 5 ? (8, 15) : spin.Remaining >= 3 ? (15, 25) : (45, 60)),
+                "Wrong threshold for remaining participants");
+        else if (mode == WheelMode.Tournament)
+        {
+            var rule = spin.Timings.Tournament[(int)spin.Matches[spin.NextMatch].Stage];
+            Check(duration == (rule.Min, rule.Max), "Wrong tournament stage");
+        }
+        else
+            Check(duration == (8, 8), "Existing ordinary presets must retain their default duration");
+        Check(spin.Apply(spin.Prepare(() => 4).Number), "Failed to apply draw");
+    }
+    Check(WheelAudit.ManifestMatches(spin) && WheelAudit.Replays(spin), "Replay failed");
+    var block = WheelAudit.BatchId(spin, 0);
+    spin.FriendCode = "changed";
+    Check(WheelAudit.ManifestMatches(spin) && WheelAudit.BatchId(spin, 0) != block, "Friend code binding failed");
+    spin.Candidates[0].Weight++;
+    Check(!WheelAudit.ManifestMatches(spin), "Modified odds were accepted");
+    Console.WriteLine($"{mode} timing and audit OK ({uniform})");
+}

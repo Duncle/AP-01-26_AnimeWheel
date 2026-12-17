@@ -24,75 +24,100 @@ namespace AnimeWheel.Presentation
         private readonly RandomOrgClient randomOrg = new();
         private string quotaStatus;
 
-        private void OpenTimingEditor(bool tournament)
-        {
-            VisualElement dialog = Dialog(tournament ? "Тайминги стадий" : "Тайминги выбывания");
-            SpinTimings edited = spinTimings.Copy();
-            var rows = Element();
-            dialog.Add(Text(tournament ? "От и до в секундах" : "Порог участников, от и до в секундах", "muted"));
-            dialog.Add(rows);
-            var message = Text("", "error-text");
-            dialog.Add(message);
-            dialog.Add(Actions(Button("По умолчанию", () =>
-            {
-                var defaults = new SpinTimings();
-                if (tournament)
-                    edited.Tournament = defaults.Tournament;
-                else
-                    edited.Elimination = defaults.Elimination;
-                Refresh();
-            }), Button("Применить", () =>
-            {
-                if (!tournament)
-                    edited.Elimination = edited.Elimination.OrderByDescending(rule => rule.From).ToList();
-                if (!edited.Valid())
-                {
-                    message.text = tournament ? $"Укажите диапазоны от 1 до {SpinTimings.Limit(WheelMode.Tournament)} секунд."
-                        : "Пороги должны различаться и начинаться с 2. К финалу обе границы времени могут только расти.";
-                    return;
-                }
-                spinTimings = edited;
-                customDuration = false;
-                CloseOverlay();
-                RenderPage();
-            }, "primary")));
-            Refresh();
+        private bool UseStages => sessionMode != NormalMode && !uniformDuration;
 
-            void Refresh()
-            {
-                rows.Clear();
-                var rules = tournament ? edited.Tournament : edited.Elimination;
-                foreach (TimingRule rule in rules)
-                {
-                    var row = Row("actions");
-                    if (tournament)
-                        row.Add(Text(RoundNames[rule.From], "grow"));
-                    else
-                        row.Add(TimingField(rule.From, "От числа участников", value => rule.From = value));
-                    row.Add(TimingField(rule.Min, "Минимум секунд", value => rule.Min = value));
-                    row.Add(TimingField(rule.Max, "Максимум секунд", value => rule.Max = value));
-                    if (!tournament)
-                        row.Add(Button("Удалить", () => { rules.Remove(rule); Refresh(); }, "flat"));
-                    rows.Add(row);
-                }
-                if (!tournament)
-                    rows.Add(Button("Добавить порог", () =>
+        private void BuildDuration(VisualElement rules)
+        {
+            rules.Add(Text("Длительность крутки", "card-title"));
+            bool tournament = sessionMode == TournamentMode;
+            if (sessionMode != NormalMode)
+                rules.Add(Tabs(new[] { "Единая", tournament ? "По стадиям" : "По остатку" },
+                    UseStages ? 1 : 0, index =>
                     {
-                        rules.Add(new TimingRule(2, 45, 60));
-                        Refresh();
-                    }, "gold", "add"));
-                message.text = "";
-                themes.Apply(dialog);
-            }
-        }
+                        uniformDuration = index == 0;
+                        RenderPage();
+                    }));
 
-        private static TextField TimingField(int value, string label, Action<int> set)
-        {
-            TextField field = Field(value.ToString(CultureInfo.InvariantCulture));
-            field.style.width = 74;
-            field.tooltip = label;
-            field.RegisterValueChangedCallback(evt => set(int.TryParse(evt.newValue, out int number) ? number : 0));
-            return field;
+            bool thresholds = UseStages && !tournament;
+            var header = Row("duration-row");
+            header.Add(Text(thresholds ? "Осталось от" : UseStages ? "Стадия" : "Длительность", "muted", "grow", "small"));
+            header.Add(Text("От, с", "duration-value", "small", "muted"));
+            header.Add(Text("До, с", "duration-value", "small", "muted"));
+            if (thresholds)
+                header.Add(Element("threshold-action"));
+            rules.Add(header);
+            if (!UseStages)
+            {
+                var row = Row("duration-row");
+                row.Add(Text("Все крутки", "grow"));
+                row.Add(Seconds(minimumSeconds, "Минимум", value => minimumSeconds = value));
+                row.Add(Seconds(maximumSeconds, "Максимум", value => maximumSeconds = value));
+                rules.Add(row);
+                return;
+            }
+
+            var stages = tournament ? spinTimings.Tournament : spinTimings.Elimination;
+            foreach (TimingRule rule in stages)
+            {
+                var row = Row("duration-row");
+                if (tournament)
+                    row.Add(Text(RoundNames[rule.From], "grow"));
+                else
+                {
+                    var from = Number(rule.From, "Минимум оставшихся", value => rule.From = value);
+                    from.RemoveFromClassList("duration-value");
+                    from.AddToClassList("grow");
+                    from.SetEnabled(rule != stages[^1]);
+                    row.Add(from);
+                }
+                row.Add(Number(rule.Min, "Минимум секунд", value => rule.Min = value));
+                row.Add(Number(rule.Max, "Максимум секунд", value => rule.Max = value));
+                if (!tournament)
+                {
+                    var remove = Button("", () => { stages.Remove(rule); RenderPage(); }, "flat", "trash", "Удалить порог");
+                    remove.AddToClassList("threshold-action");
+                    remove.SetEnabled(rule != stages[^1]);
+                    row.Add(remove);
+                }
+                rules.Add(row);
+            }
+            var actions = Actions(Button("Сбросить", () =>
+            {
+                if (tournament)
+                    spinTimings.Tournament = new SpinTimings().Tournament;
+                else
+                    spinTimings.Elimination = new SpinTimings().Elimination;
+                RenderPage();
+            }, "small"));
+            if (!tournament)
+            {
+                var add = Button("Добавить порог", () =>
+                {
+                    int i = 0;
+                    while (i < stages.Count && stages[i].From + 1 >= (i == 0 ? 1001 : stages[i - 1].From))
+                        i++;
+                    if (i == stages.Count)
+                        return;
+                    var basis = stages[i];
+                    stages.Insert(i, new TimingRule(basis.From + 1, basis.Min, basis.Max));
+                    RenderPage();
+                }, "small", "add");
+                add.SetEnabled(stages.Count < 999);
+                actions.Add(add);
+            }
+            rules.Add(actions);
+
+            static TextField Number(int value, string label, Action<int> set) =>
+                Seconds(value.ToString(CultureInfo.InvariantCulture), label, raw => set(int.TryParse(raw, out int n) ? n : 0));
+
+            static TextField Seconds(string value, string label, Action<string> set)
+            {
+                TextField field = Field(value);
+                field.AddToClassList("duration-value");
+                field.tooltip = label;
+                field.RegisterValueChangedCallback(evt => set(evt.newValue));
+                return field;
+            }
         }
 
         private void OpenPresets()
@@ -117,7 +142,7 @@ namespace AnimeWheel.Presentation
                     Mode = (WheelMode)Array.IndexOf(Modes, sessionMode), GroupSize = groupSize,
                     MinimumSeconds = min, MaximumSeconds = max, IncludeWatched = includeWatched,
                     AnimeSource = animeDraft, Automatic = startAutomatic, External = useExternalRandom,
-                    UseWeights = useWeights, Timings = spinTimings.Copy(),
+                    UseWeights = useWeights, Timings = EffectiveTimings(),
                     Entries = sessionPack == OwnPack ? DraftCandidates(false) : new List<WheelCandidate>(),
                     Weights = weights.Select(pair => new CandidateWeight { Id = pair.Key, Value = pair.Value }).ToList()
                 };
@@ -160,9 +185,9 @@ namespace AnimeWheel.Presentation
             CatalogGroup source = database.Data.Groups.Find(group => group.Id == preset.GroupId);
             PrepareSession(source?.Name ?? preset.Pack, ModeName(preset.Mode));
             groupSize = preset.GroupSize;
-            minimumSeconds = preset.MinimumSeconds.ToString(CultureInfo.InvariantCulture);
-            maximumSeconds = preset.MaximumSeconds.ToString(CultureInfo.InvariantCulture);
-            customDuration = preset.MinimumSeconds > 0;
+            uniformDuration = preset.MinimumSeconds > 0;
+            minimumSeconds = uniformDuration ? preset.MinimumSeconds.ToString(CultureInfo.InvariantCulture) : "8";
+            maximumSeconds = uniformDuration ? preset.MaximumSeconds.ToString(CultureInfo.InvariantCulture) : "8";
             animeDraft = preset.AnimeSource;
             includeWatched = preset.IncludeWatched;
             startAutomatic = preset.Automatic;
@@ -187,7 +212,8 @@ namespace AnimeWheel.Presentation
                 return;
             }
             VisualElement dialog = Dialog("Проверяемая крутка");
-            dialog.Add(Text("Хэш параметров", "card-title"));
+            dialog.Add(Text("До старта отправьте друзьям хеш. Пусть один из них назовёт новый код. После крутки передайте им JSON из истории для независимой проверки.", "muted"));
+            dialog.Add(Text("Хеш параметров", "card-title"));
             TextField hash = Field(session.ManifestHash);
             hash.isReadOnly = true;
             dialog.Add(hash);
@@ -306,8 +332,34 @@ namespace AnimeWheel.Presentation
             AddHistoryCheck(results, string.IsNullOrEmpty(session.ManifestHash) ? "Манифест отсутствует в старом журнале"
                 : manifest ? "Хэш параметров совпадает" : "Хэш параметров изменился", manifest);
             AddHistoryCheck(results, replay ? "Исходы воспроизведены по журналу" : "Журнал и результат расходятся", replay);
+            if (!string.IsNullOrEmpty(session.ManifestHash))
+            {
+                results.Add(Text("Хеш из журнала", "strong"));
+                TextField savedHash = Field(session.ManifestHash);
+                savedHash.isReadOnly = true;
+                results.Add(savedHash);
+                var expected = Field();
+                expected.textEdition.placeholder = "Вставьте хеш, полученный до старта";
+                results.Add(expected);
+                var comparison = Text("", "small");
+                results.Add(comparison);
+                expected.RegisterValueChangedCallback(evt =>
+                {
+                    string value = evt.newValue.Trim();
+                    bool matches = manifest && string.Equals(value, session.ManifestHash, StringComparison.OrdinalIgnoreCase);
+                    comparison.text = value.Length == 0 ? "" : matches ? "Исходный хеш совпал" : "Исходный хеш не совпал";
+                    comparison.style.color = themes[matches ? AppThemes.Role.Gold : AppThemes.Role.Error];
+                });
+                var code = Text("Код друга · " + (string.IsNullOrEmpty(session.FriendCode) ? "не указан" : session.FriendCode));
+                code.enableRichText = false;
+                results.Add(code);
+            }
             bool hasExternal = replay && WheelAudit.ExternalEvents(session).Any();
-            Label status = Text(hasExternal ? "Внешние числа ожидают сверки" : "Локальные числа сверяются по журналу", "notice", "edge");
+            bool local = session.Journal.Any(step => step.Seconds != 0 && step.ExternalOffset < 0) ||
+                session.DrawWords is { Count: > 0 } && session.DrawExternalOffset < 0;
+            if (local)
+                results.Add(Text("Есть локальные числа. Независимо подтвердить их источник нельзя.", "gold-text"));
+            Label status = Text(hasExternal ? "Внешние числа ожидают сверки" : "Внешних чисел для сверки нет", "notice", "edge");
             results.Add(status);
             var compare = Button("Сверить с RANDOM.ORG", null, "primary");
             if (hasExternal && manifest)

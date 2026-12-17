@@ -68,6 +68,27 @@ foreach (int n in new[] { 9, 17, 32, 63, 400, 1000 })
     Console.WriteLine($"{n} participants OK");
 }
 
+// Each stage owns its range. Totals can exceed the 32-bit per-spin representation.
+var independent = new SpinTimings();
+independent.Elimination[0] = new(50, 10001, 12000);
+independent.Tournament[0] = new(0, 10002, 13000);
+independent.Tournament[3] = new(3, 1, 1);
+Check(independent.Valid(), "Independent stage times were rejected");
+var longRun = WheelSession.Estimate(WheelMode.Elimination, 1000, 2, 1, int.MaxValue);
+Check(longRun == (999, 999L, 999L * int.MaxValue), "Duration sum overflowed");
+independent.Elimination[0].Min = 13000;
+Check(!independent.Valid(), "Inverted range accepted");
+independent.Elimination[0].Min = 0;
+Check(!independent.Valid(), "Zero seconds accepted");
+var participants = Enumerable.Range(1, 12).Select(i => new WheelCandidate { Id = i.ToString(), Name = i.ToString() });
+foreach (var mode in Enum.GetValues<WheelMode>())
+{
+    var session = WheelSession.Create(participants, "long", mode, 2, 10001, int.MaxValue);
+    Check(session.Duration() == (10001, int.MaxValue), "Long range changed");
+    Check(session.Prepare(() => 0).Seconds == 10001, "Long range was not used");
+}
+Console.WriteLine("Independent stages and long durations OK");
+
 // A uniform range overrides the stages. A zero range selects the saved timing rules.
 foreach (var mode in Enum.GetValues<WheelMode>())
 foreach (int uniform in new[] { 0, 7 })

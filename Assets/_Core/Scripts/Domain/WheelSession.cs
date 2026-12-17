@@ -74,6 +74,7 @@ namespace AnimeWheel.Domain
         public int MinimumSeconds;
         public int MaximumSeconds;
         public bool AnimeSource;
+        public bool Selective;
         public bool IncludeWatched;
         public bool Automatic;
         public SpinTimings Timings;
@@ -109,7 +110,7 @@ namespace AnimeWheel.Domain
                 throw new ArgumentException("Для этого режима требуется допустимое число участников, максимум 1000.");
             if (snapshot.Any(item => item.Weight < 1 || item.Weight > 1000))
                 throw new ArgumentException("Вес должен быть целым числом от 1 до 1000.");
-            if (groupSize < 2 || groupSize > 16 || minimumSeconds < 0 || maximumSeconds > SpinTimings.Limit(mode) ||
+            if (groupSize < 2 || groupSize > 16 || minimumSeconds < 0 ||
                 maximumSeconds < minimumSeconds || (minimumSeconds == 0 && maximumSeconds != 0) ||
                 timings != null && !timings.Valid())
                 throw new ArgumentException("Проверьте размер группы и длительность крутки.");
@@ -167,7 +168,7 @@ namespace AnimeWheel.Domain
             Mode == WheelMode.Tournament && NextMatch < Matches.Count ? Matches[NextMatch].Stage : MatchStage.Final,
             MinimumSeconds, MaximumSeconds, Timings);
 
-        public static (int steps, int min, int max) Estimate(WheelMode mode, int count, int groupSize, int min, int max,
+        public static (int steps, long min, long max) Estimate(WheelMode mode, int count, int groupSize, int min, int max,
             SpinTimings timings = null)
         {
             if (count < (mode == WheelMode.Ordinary ? 1 : 2))
@@ -178,7 +179,8 @@ namespace AnimeWheel.Domain
                 return (1, duration.min, duration.max);
             }
 
-            int steps = 0, shortest = 0, longest = 0;
+            int steps = 0;
+            long shortest = 0, longest = 0;
             while (count > 1)
             {
                 var phase = Stage(count);
@@ -186,8 +188,8 @@ namespace AnimeWheel.Domain
                 int spins = Math.Min(groups, count - groups);
                 var duration = Range(mode, count, phase, min, max, timings);
                 steps += spins;
-                shortest += spins * duration.min;
-                longest += spins * duration.max;
+                shortest += (long)spins * duration.min;
+                longest += (long)spins * duration.max;
                 count = groups;
             }
             return (steps, shortest, longest);

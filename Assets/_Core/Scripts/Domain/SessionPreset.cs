@@ -21,7 +21,7 @@ namespace AnimeWheel.Domain
         public int GroupSize;
         public int MinimumSeconds;
         public int MaximumSeconds;
-        public bool AnimeSource;
+        public List<string> SelectedIds = new();
         public bool IncludeWatched;
         public bool Automatic;
         public bool External;

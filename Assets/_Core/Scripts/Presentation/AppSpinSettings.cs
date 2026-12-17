@@ -130,10 +130,10 @@ namespace AnimeWheel.Presentation
             dialog.Add(Button("Сохранить текущие настройки", () =>
             {
                 string title = name.value.Trim();
-                if (title.Length == 0 || !ReadDuration(out int min, out int max) ||
+                if (title.Length == 0 || selective && SelectedEntries().Count == 0 || !ReadDuration(out int min, out int max) ||
                     weights.Values.Any(weight => weight < 1 || weight > 1000))
                 {
-                    message.text = "Проверьте название, длительность и веса.";
+                    message.text = "Проверьте название, состав, длительность и веса.";
                     return;
                 }
                 var preset = new SessionPreset
@@ -141,9 +141,10 @@ namespace AnimeWheel.Presentation
                     Name = title, Pack = sessionPack, GroupId = database.Data.FindGroup(sessionPack)?.Id,
                     Mode = (WheelMode)Array.IndexOf(Modes, sessionMode), GroupSize = groupSize,
                     MinimumSeconds = min, MaximumSeconds = max, IncludeWatched = includeWatched,
-                    AnimeSource = animeDraft, Automatic = startAutomatic, External = useExternalRandom,
+                    SelectedIds = selective ? SelectedEntries().Select(item => item.Id).ToList() : new List<string>(),
+                    Automatic = startAutomatic, External = useExternalRandom,
                     UseWeights = useWeights, Timings = EffectiveTimings(),
-                    Entries = sessionPack == OwnPack ? DraftCandidates(false) : new List<WheelCandidate>(),
+                    Entries = sessionPack == OwnPack ? DraftCandidates() : new List<WheelCandidate>(),
                     Weights = weights.Select(pair => new CandidateWeight { Id = pair.Key, Value = pair.Value }).ToList()
                 };
                 int existing = database.Data.Presets.FindIndex(item => LibraryKey(item.Name) == LibraryKey(title));
@@ -188,7 +189,11 @@ namespace AnimeWheel.Presentation
             uniformDuration = preset.MinimumSeconds > 0;
             minimumSeconds = uniformDuration ? preset.MinimumSeconds.ToString(CultureInfo.InvariantCulture) : "8";
             maximumSeconds = uniformDuration ? preset.MaximumSeconds.ToString(CultureInfo.InvariantCulture) : "8";
-            animeDraft = preset.AnimeSource;
+            if (sessionPack != OwnPack && preset.SelectedIds is { Count: > 0 })
+            {
+                selective = true;
+                subset.UnionWith(preset.SelectedIds);
+            }
             includeWatched = preset.IncludeWatched;
             startAutomatic = preset.Automatic;
             useExternalRandom = preset.External;
@@ -212,14 +217,14 @@ namespace AnimeWheel.Presentation
                 return;
             }
             VisualElement dialog = Dialog("Проверяемая крутка");
-            dialog.Add(Text("До старта отправьте друзьям хеш. Пусть один из них назовёт новый код. После крутки передайте им JSON из истории для независимой проверки.", "muted"));
+            dialog.Add(Text("До старта передайте участникам хеш и попросите предложить код проверки. После крутки отправьте им журнал JSON из истории.", "muted"));
             dialog.Add(Text("Хеш параметров", "card-title"));
             TextField hash = Field(session.ManifestHash);
             hash.isReadOnly = true;
             dialog.Add(hash);
             TextField friend = Field();
             friend.maxLength = 128;
-            dialog.Add(FieldLine("Код друга (необязательно)", friend));
+            dialog.Add(FieldLine("Код проверки (необязательно)", friend));
             var open = Button("Запустить", () =>
             {
                 session.FriendCode = friend.value.Trim().Normalize(NormalizationForm.FormC);
@@ -350,7 +355,7 @@ namespace AnimeWheel.Presentation
                     comparison.text = value.Length == 0 ? "" : matches ? "Исходный хеш совпал" : "Исходный хеш не совпал";
                     comparison.style.color = themes[matches ? AppThemes.Role.Gold : AppThemes.Role.Error];
                 });
-                var code = Text("Код друга · " + (string.IsNullOrEmpty(session.FriendCode) ? "не указан" : session.FriendCode));
+                var code = Text("Код проверки · " + (string.IsNullOrEmpty(session.FriendCode) ? "не указан" : session.FriendCode));
                 code.enableRichText = false;
                 results.Add(code);
             }

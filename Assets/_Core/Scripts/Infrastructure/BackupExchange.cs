@@ -47,7 +47,8 @@ namespace AnimeWheel.Infrastructure
             !string.IsNullOrWhiteSpace(preset.Id) && !string.IsNullOrWhiteSpace(preset.Name) &&
             !string.IsNullOrWhiteSpace(preset.Pack) && Enum.IsDefined(typeof(WheelMode), preset.Mode) &&
             preset.GroupSize is >= 2 and <= 16 && (preset.MinimumSeconds == 0 && preset.MaximumSeconds == 0 ||
-                preset.MinimumSeconds >= 1 && preset.MaximumSeconds >= preset.MinimumSeconds && preset.MaximumSeconds <= SpinTimings.Limit(preset.Mode)) &&
+                preset.MinimumSeconds >= 1 && preset.MaximumSeconds >= preset.MinimumSeconds) &&
+            (preset.SelectedIds == null || preset.SelectedIds.All(id => !string.IsNullOrWhiteSpace(id))) &&
             preset.Timings?.Valid() == true && preset.Entries != null && preset.Entries.All(entry =>
                 entry != null && !string.IsNullOrWhiteSpace(entry.Id) && !string.IsNullOrWhiteSpace(entry.Name) &&
                 entry.Weight is >= 1 and <= 1000) && preset.Weights != null && preset.Weights.All(entry =>

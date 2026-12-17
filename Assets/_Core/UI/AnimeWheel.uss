@@ -376,3 +376,27 @@
 .compact .dialog > .scroll-page { flex-grow: 1; }
 .compact .theme-role { width: 100%; }
 .compact .toolbar > .search { margin-right: 0; width: 100%; }
+
+.dialog.participant-dialog { max-width: 1080px; }
+.participant-columns { flex-direction: row; margin-top: 6px; }
+.participant-source, .participant-selection { flex-basis: 0; min-width: 0; flex-grow: 1; }
+.participant-source { flex-grow: 1.35; }
+.participant-selection { margin-left: 18px; }
+.compact .participant-columns { flex-direction: column; }
+.compact .participant-source, .compact .participant-selection { flex-basis: auto; margin: 0; }
+.picker-list { flex-shrink: 0; }
+.picker-list .unity-list-view__empty-label { display: none; }
+.compact .picker-list { max-height: 168px; }
+.app .picker-list .button.picker-item { border-width: 1px; border-radius: 8px; height: 40px; padding: 4px 8px; justify-content: flex-start; }
+.button.picker-item > .text { -unity-text-align: middle-left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-item > .grow { flex-basis: 0; }
+.picker-item > .small { max-width: 39%; margin-left: 5px; }
+.picker-check { width: 21px; height: 21px; border-width: 1px; border-radius: 5px; align-items: center; justify-content: center; margin-right: 9px; flex-shrink: 0; }
+.picker-check > .icon { width: 15px; height: 15px; }
+.picker-filters { margin: 6px 0 10px; }
+.picker-filters > .dropdown { flex-grow: 1; flex-basis: 0; min-width: 0; margin-right: 5px; }
+.field.picker-amount { width: 66px; }
+.picker-footer { justify-content: flex-end; }
+.subset-tags { margin-top: 8px; }
+.button.subset-tag { max-width: 100%; margin: 0 7px 7px 0; }
+.button.subset-tag > .icon { width: 15px; height: 15px; margin: 0 0 0 7px; }

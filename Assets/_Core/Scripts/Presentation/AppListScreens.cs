@@ -305,20 +305,16 @@ namespace AnimeWheel.Presentation
         {
             VisualElement dialog = Dialog("Импортировать файл");
             dialog.Add(Text("TXT, CSV или JSON", "muted"));
-            List<WheelCandidate> entries = session ? EligibleEntries(out _, out _, out _) : DraftCandidates(false);
-            if (entries.Count > 0 && entries.Count <= 1000 && entries.All(item => item.Weight is >= 1 and <= 1000))
-            {
-                dialog.Add(Actions(
-                    Button("Экспорт JSON", () => ExportList(ListExchange.WriteParticipants(entries, false), false), "gold", "download"),
-                    Button("Экспорт CSV", () => ExportList(ListExchange.WriteParticipants(entries, true), true), "gold", "download")));
-            }
             AddListImport(dialog, ListExchange.ReadParticipants, incoming =>
                 $"Участников {incoming.Count} · с весом выше 1: {incoming.Count(item => item.Weight > 1)}\n" +
                 string.Join("\n", incoming.Take(5).Select(item => $"{ListExchange.TitleLine(item)} · {item.Weight}")), incoming =>
             {
                 LoadDraft(incoming);
                 if (session)
+                {
                     sessionPack = OwnPack;
+                    ClearSubset();
+                }
                 CloseOverlay();
                 RenderPage();
             }, readText: ListExchange.ReadPlainTitles);

@@ -28,7 +28,6 @@ namespace AnimeWheel.Presentation
         private bool uniformDuration;
         private int sessionTab;
         private bool includeWatched = true;
-        private bool animeDraft;
         private bool useWeights;
         private bool startAutomatic;
         private readonly Dictionary<string, int> weights = new();
@@ -63,7 +62,7 @@ namespace AnimeWheel.Presentation
             ?? ActiveSession ?? database.Data.Sessions.LastOrDefault();
 
         private static string ModeName(WheelMode mode) => Modes[(int)mode];
-        private static string DurationName((int min, int max) range) =>
+        private static string DurationName((long min, long max) range) =>
             range.min == range.max ? $"{range.min} с" : $"{range.min}–{range.max} с";
 
         private void BuildHome(VisualElement content)
@@ -105,7 +104,7 @@ namespace AnimeWheel.Presentation
             var error = Text("Добавьте хотя бы один вариант.", "error-text", "small", "hidden");
             var spin = Button("Крутить", () =>
             {
-                var entries = DraftCandidates(false);
+                var entries = DraftCandidates();
                 if (entries.Count is 0 or > 1000)
                 {
                     error.text = "Введите от 1 до 1000 вариантов.";
@@ -164,6 +163,7 @@ namespace AnimeWheel.Presentation
 
         private void PrepareSession(string pack, string mode)
         {
+            ClearSubset();
             sessionPack = PackNames().FirstOrDefault(name => LibraryKey(name) == LibraryKey(pack)) ?? OwnPack;
             sessionMode = Modes.Contains(mode) ? mode : NormalMode;
             weights.Clear();
@@ -179,7 +179,11 @@ namespace AnimeWheel.Presentation
             minimumSeconds = uniformDuration ? session.MinimumSeconds.ToString() : "8";
             maximumSeconds = uniformDuration ? session.MaximumSeconds.ToString() : "8";
             includeWatched = session.IncludeWatched;
-            animeDraft = session.AnimeSource;
+            if (sessionPack != OwnPack && session.Selective)
+            {
+                selective = true;
+                subset.UnionWith(session.Candidates.Select(item => item.Id));
+            }
             startAutomatic = session.Automatic;
             useExternalRandom = session.ExternalRequested;
             spinTimings = session.Timings?.Copy() ?? new SpinTimings();
@@ -245,19 +249,22 @@ namespace AnimeWheel.Presentation
             var setup = Card();
             string[] packs = PackNames();
             if (!packs.Contains(sessionPack))
-                sessionPack = OwnPack;
+                PrepareSession(OwnPack, sessionMode);
             setup.Add(Text("Источник участников", "section-title"));
             setup.Add(FieldLine("Пак", Dropdown(sessionPack, packs, value =>
             {
-                sessionPack = value;
-                weights.Clear();
-                useWeights = HasImportedWeights(value);
+                PrepareSession(value, sessionMode);
                 RenderPage();
             })));
             bool own = sessionPack == OwnPack;
-            bool anime = own ? animeDraft : database.Data.Packs.All(pack => LibraryKey(pack.Name) != LibraryKey(sessionPack));
+            bool anime = !own && FindTextPack(sessionPack) == null;
+            if (!own)
+                BuildSubsetControls(setup);
             var import = Button("Импортировать файл", () => OpenWheelTransfer(true), "gold", "upload");
-            setup.Add(own ? Actions(import, Button("Сохранить пак", SaveDraftPack, "gold")) : Actions(import));
+            if (own)
+                setup.Add(Actions(import, Button("Сохранить пак", SaveDraftPack, "gold")));
+            else if (!selective)
+                setup.Add(Actions(import));
             TextField input = null;
             if (own)
             {
@@ -265,11 +272,6 @@ namespace AnimeWheel.Presentation
                 input.textEdition.placeholder = "Один вариант на строку";
                 setup.Add(input);
                 setup.Add(Text("После названия можно указать советчика через « # ».", "small", "muted"));
-                var asAnime = SettingSwitch("Сопоставить с каталогом", animeDraft);
-                asAnime.RegisterValueChangedCallback(evt => { animeDraft = evt.newValue; RenderPage(); });
-                setup.Add(asAnime);
-                if (animeDraft)
-                    setup.Add(Text("Сверяем по названию, объединяем дубли и советчиков, исключаем замороженные тайтлы.", "small", "muted"));
             }
             if (anime)
             {
@@ -303,7 +305,10 @@ namespace AnimeWheel.Presentation
             secondary.Add(rules);
 
             var overview = Card();
-            overview.Add(Text("Предпросмотр", "section-title"));
+            if (selective)
+                BuildSubsetPreview(overview);
+            else
+                overview.Add(Text("Предпросмотр", "section-title"));
             var total = Text("", "strong");
             var previewNames = Text("", "muted");
             var estimate = Text("", "small", "muted");
@@ -358,7 +363,7 @@ namespace AnimeWheel.Presentation
                     ? $"Заморожено: {frozen} · Уже выпадали: {watched}"
                     : string.Join(" · ", entries.Take(5).Select(ListExchange.TitleLine)) +
                         (entries.Count > 5 ? $" · ещё {entries.Count - 5}" : "");
-                overview.EnableInClassList("hidden", all == 0);
+                overview.EnableInClassList("hidden", all == 0 && !selective);
                 bool valid = ReadDuration(out int min, out int max);
                 error.EnableInClassList("hidden", valid);
                 if (!valid)
@@ -371,7 +376,7 @@ namespace AnimeWheel.Presentation
                 }
                 else
                     estimate.text = "";
-                previewNames.EnableInClassList("hidden", !anime && useWeights);
+                previewNames.EnableInClassList("hidden", selective || !anime && useWeights);
                 if (useWeights)
                     BuildWeightRows(weightRows, entries);
             }
@@ -416,12 +421,12 @@ namespace AnimeWheel.Presentation
             if (UseStages)
                 return EffectiveTimings().Valid();
             return (int.TryParse(minimumSeconds, out min) && int.TryParse(maximumSeconds, out max) &&
-                min >= 1 && max >= min && max <= SpinTimings.Limit((WheelMode)Array.IndexOf(Modes, sessionMode)));
+                min >= 1 && max >= min);
         }
 
         private string DurationError(WheelMode mode) => UseStages && mode == WheelMode.Elimination
-            ? "Пороги от 1000 до 2 по убыванию. Время от 1 до 300 с, к финалу только растёт."
-            : $"Введите диапазон от 1 до {SpinTimings.Limit(mode)} секунд.";
+            ? "Пороги задаются по убыванию от 1000 до 2. Время в целых секундах от 1, «До» не меньше «От»."
+            : "Введите целые секунды от 1. Значение «До» должно быть не меньше «От».";
 
         // An unfinished edit on another tab must not invalidate the current draw.
         private SpinTimings EffectiveTimings()
@@ -437,33 +442,11 @@ namespace AnimeWheel.Presentation
             return result;
         }
 
-        private List<WheelCandidate> DraftCandidates(bool anime)
-        {
-            var known = anime ? VisibleCatalog().ToDictionary(title => LibraryKey(title.Name)) : null;
-            var result = new List<WheelCandidate>();
-            var seen = new Dictionary<string, WheelCandidate>();
-            IEnumerable<WheelCandidate> source = importedDraft ?? ReadDraftLines();
-            foreach (WheelCandidate item in source)
-            {
-                string key = LibraryKey(item.Name);
-                if (anime && seen.TryGetValue(key, out WheelCandidate previous))
-                {
-                    previous.Adviser = MergeLibraryAdvisers(previous.Adviser, item.Adviser);
-                    continue;
-                }
-                WheelCandidate entry = known != null && known.TryGetValue(key, out CatalogTitle title)
-                    ? Candidate(title)
-                    : new WheelCandidate { Id = item.Id, Name = item.Name, Adviser = item.Adviser };
-                entry.Weight = item.Weight;
-                if (anime)
-                {
-                    entry.Adviser = MergeLibraryAdvisers(entry.Adviser, item.Adviser);
-                    seen.Add(key, entry);
-                }
-                result.Add(entry);
-            }
-            return result;
-        }
+        private static WheelCandidate CopyCandidate(WheelCandidate item) =>
+            new() { Id = item.Id, Name = item.Name, Adviser = item.Adviser, Weight = item.Weight };
+
+        private List<WheelCandidate> DraftCandidates() =>
+            (importedDraft ?? ReadDraftLines()).Select(CopyCandidate).ToList();
 
         private IEnumerable<WheelCandidate> ReadDraftLines()
         {
@@ -487,13 +470,11 @@ namespace AnimeWheel.Presentation
         private List<WheelCandidate> EligibleEntries(out int all, out int frozen, out int watched)
         {
             var titles = VisibleCatalog().ToDictionary(title => title.Id);
-            TextPack pack = FindTextPack(sessionPack);
-            List<WheelCandidate> entries = sessionPack == OwnPack ? DraftCandidates(animeDraft)
-                : pack != null ? pack.Entries.Select(item => new WheelCandidate
-                    { Id = item.Id, Name = item.Name, Adviser = item.Adviser, Weight = item.Weight }).ToList()
-                : GroupMembers(sessionPack).Select(Candidate).ToList();
+            List<WheelCandidate> entries = sessionPack == OwnPack ? DraftCandidates() : PackEntries();
+            if (selective)
+                entries.RemoveAll(item => !subset.Contains(item.Id));
             all = entries.Count;
-            bool anime = sessionPack == OwnPack ? animeDraft : pack == null;
+            bool anime = sessionPack != OwnPack && FindTextPack(sessionPack) == null;
             frozen = anime ? entries.RemoveAll(item => titles.TryGetValue(item.Id, out CatalogTitle title) && title.Frozen) : 0;
             watched = 0;
             if (anime && !includeWatched)
@@ -511,10 +492,10 @@ namespace AnimeWheel.Presentation
             return entries;
         }
 
-        private void SaveDraftPack()
+        private void SaveDraftPack() => SavePack(DraftCandidates(), false);
+
+        private void SavePack(List<WheelCandidate> entries, bool anime)
         {
-            bool anime = currentScreen == Screen.Session && animeDraft;
-            var entries = DraftCandidates(anime);
             var dialog = Dialog("Сохранить пак");
             var name = Field();
             dialog.Add(FieldLine("Название", name));
@@ -559,8 +540,7 @@ namespace AnimeWheel.Presentation
                     }
                 }))
                     return;
-                sessionPack = title;
-                useWeights = HasImportedWeights(title);
+                PrepareSession(title, sessionMode);
                 CloseOverlay();
                 RenderPage();
             }, "primary"));
@@ -576,8 +556,8 @@ namespace AnimeWheel.Presentation
             next.Automatic = auto;
             if (currentScreen == Screen.Session)
             {
-                next.AnimeSource = pack == OwnPack ? animeDraft
-                    : database.Data.Packs.All(item => LibraryKey(item.Name) != LibraryKey(pack));
+                next.AnimeSource = pack != OwnPack && FindTextPack(pack) == null;
+                next.Selective = pack != OwnPack && selective;
                 next.IncludeWatched = includeWatched;
                 next.ExternalRequested = useExternalRandom;
             }

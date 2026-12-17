@@ -858,11 +858,13 @@ namespace AnimeWheel.Presentation
                     button.AddToClassList("raised");
                     button.AddToClassList("gold-edge");
                 }
-                VisualElement heading = Row("between");
-                heading.Add(Text($"{session.Date} · {session.Pack}", "card-title", "grow"));
-                heading.Add(LibraryChip(session.Status));
+                var heading = Text($"{session.Date} · {session.Pack}", "card-title");
+                heading.enableRichText = false;
                 button.Add(heading);
-                button.Add(Text(session.Mode, "muted"));
+                var mode = Row("between", "wrap", "library-history-mode");
+                mode.Add(Text(session.Mode, "muted"));
+                mode.Add(LibraryChip(session.Status));
+                button.Add(mode);
                 VisualElement result = Row("wrap", "library-history-result");
                 if (!compact)
                     result.Add(Text("Победитель:", "library-history-winner-label"));
@@ -870,7 +872,16 @@ namespace AnimeWheel.Presentation
                 if (!session.Completed)
                     result.Add(LibraryChip(session.Source, "gold-text"));
                 button.Add(result);
-                list.Add(button);
+                var row = Element("library-history-row");
+                row.Add(button);
+                if (session.Wheel != null)
+                {
+                    var menu = ActionsMenu("Действия с круткой", new[] { "Удалить из истории" },
+                        _ => DeleteHistoryEntry(session, () => RefreshHistory(list, detail)));
+                    menu.AddToClassList("library-history-menu");
+                    row.Add(menu);
+                }
+                list.Add(row);
                 if (focusSelection && session == historySelection)
                     button.schedule.Execute(button.Focus);
             }
@@ -880,6 +891,42 @@ namespace AnimeWheel.Presentation
                 BuildHistoryDetail(detail, historySelection, () => RefreshHistory(list, detail));
             themes.Apply(list);
             themes.Apply(detail);
+        }
+
+        private void DeleteHistoryEntry(LibrarySession entry, Action refresh)
+        {
+            var dialog = Dialog("Удалить крутку из истории?");
+            var title = Text($"{entry.Date}, {entry.Time} · {entry.Pack}", "card-title");
+            title.enableRichText = false;
+            dialog.Add(title);
+            var result = Text(entry.Completed ? $"{entry.Mode} · Победитель: {entry.Winner}"
+                : $"{entry.Mode} · Сессия прервана");
+            result.enableRichText = false;
+            dialog.Add(result);
+            dialog.Add(Text("Запись и журнал крутки будут удалены без возможности отмены.", "muted"));
+            if (entry.Completed)
+            {
+                string winnerId = entry.Wheel.Candidates[entry.Wheel.Winner].Id;
+                if (catalogTitles.Any(title => title.Id == winnerId) &&
+                    !database.Data.Sessions.Any(other => other.Id != entry.Wheel.Id && other.Winner >= 0 &&
+                        other.Candidates[other.Winner].Id == winnerId))
+                    dialog.Add(Text("Это единственная победа тайтла. В каталоге исчезнет отметка «Выпадал».", "gold-text"));
+            }
+            dialog.Add(Actions(Button("Отмена", CloseOverlay), Button("Удалить крутку", () =>
+            {
+                var session = database.Data.Sessions.Find(item => item.Id == entry.Wheel.Id && !item.Active);
+                if (session != null && !ChangeData(() => database.Data.Sessions.Remove(session)))
+                    return;
+                if (historySelection?.Wheel?.Id == entry.Wheel.Id)
+                {
+                    historySelection = null;
+                    historyCompactVerification = false;
+                    historyTab = HistoryTabs[0];
+                    historyDetailsVisible = !compact;
+                }
+                CloseOverlay();
+                refresh();
+            }, "gold", "trash")));
         }
 
         private void BuildHistoryDetail(VisualElement target, LibrarySession session, Action refresh)

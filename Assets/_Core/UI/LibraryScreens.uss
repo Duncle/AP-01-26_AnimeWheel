@@ -66,8 +66,10 @@
     margin-bottom: 8px;
     min-height: 87px;
 }
-.library-history-card > .text { margin-top: 4px; }
-.library-history-card .card-title { font-size: 18px; }
+.library-history-row { flex-shrink: 0; }
+.library-history-row > .library-history-menu { position: absolute; top: 4px; right: 4px; }
+.library-history-card .card-title { font-size: 18px; margin-right: 32px; }
+.library-history-mode { margin-top: 5px; }
 .library-history-result { margin-top: 6px; }
 .library-history-winner-label, .library-history-result > .chip { margin-right: 4px; }
 .library-history-result > .chip { margin-left: auto; }

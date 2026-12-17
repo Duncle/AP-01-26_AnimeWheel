@@ -14,9 +14,8 @@ namespace AnimeWheel.Presentation
     {
         private Button PackMenu(string pack)
         {
-            var menu = Button("", null, "flat", "more", $"Действия с паком «{pack}»");
-            menu.clicked += () => OpenChoices(menu, new[] { "Изменить состав", "Переименовать", "Удалить" },
-                null, action =>
+            return ActionsMenu($"Действия с паком «{pack}»",
+                new[] { "Изменить состав", "Переименовать", "Удалить" }, action =>
                 {
                     switch (action)
                     {
@@ -25,12 +24,6 @@ namespace AnimeWheel.Presentation
                         case "Удалить": DeletePack(pack); break;
                     }
                 });
-            menu.RegisterCallback<DetachFromPanelEvent>(_ =>
-            {
-                if (menu == choiceAnchor)
-                    CloseChoices();
-            });
-            return menu;
         }
 
         private void RenamePresetSource(string previous, string current)

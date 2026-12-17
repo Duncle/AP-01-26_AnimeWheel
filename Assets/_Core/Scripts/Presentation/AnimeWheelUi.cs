@@ -442,6 +442,18 @@ namespace AnimeWheel.Presentation
             return field;
         }
 
+        private Button ActionsMenu(string tooltip, string[] options, Action<string> select)
+        {
+            var menu = Button("", null, "flat", "more", tooltip);
+            menu.clicked += () => OpenChoices(menu, options, null, select);
+            menu.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                if (menu == choiceAnchor)
+                    CloseChoices();
+            });
+            return menu;
+        }
+
         private void CloseChoices()
         {
             choicePopup?.RemoveFromHierarchy();

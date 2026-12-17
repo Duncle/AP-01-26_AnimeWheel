@@ -221,6 +221,7 @@ namespace AnimeWheel.Presentation
             dialog.Add(Text("Хеш параметров", "card-title"));
             TextField hash = Field(session.ManifestHash);
             hash.isReadOnly = true;
+            hash.style.marginBottom = 12;
             dialog.Add(hash);
             TextField friend = Field();
             friend.maxLength = 128;

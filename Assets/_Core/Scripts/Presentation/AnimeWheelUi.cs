@@ -159,18 +159,22 @@ namespace AnimeWheel.Presentation
         private void RenderPage(bool resetScroll)
         {
             float previous = resetScroll ? 0f : pageScroll?.scrollOffset.y ?? 0f;
-            page.Clear();
+            bool reuse = !resetScroll && currentScreen == Screen.Music && pageScroll != null;
+            if (!reuse) page.Clear();
             var content = Element("page-content");
-            if (currentScreen is Screen.Wheel or Screen.Session || currentScreen == Screen.Bracket && !compact)
+            if (currentScreen is Screen.Wheel or Screen.Session || (currentScreen is Screen.Bracket or Screen.Catalog) && !compact)
             {
                 pageScroll = null;
                 page.Add(content);
             }
             else
             {
-                pageScroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                if (reuse)
+                    pageScroll.Clear();
+                else
+                    pageScroll = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
                 pageScroll.AddToClassList("scroll-page");
-                page.Add(pageScroll);
+                if (!reuse) page.Add(pageScroll);
                 pageScroll.Add(content);
             }
 
@@ -188,7 +192,7 @@ namespace AnimeWheel.Presentation
 
             BuildPlayer();
             themes.Apply(app);
-            if (previous > 0 && pageScroll != null)
+            if (!reuse && previous > 0 && pageScroll != null)
             {
                 ScrollView scroll = pageScroll;
                 scroll.schedule.Execute(() => scroll.scrollOffset = new Vector2(0, previous));
@@ -198,12 +202,14 @@ namespace AnimeWheel.Presentation
         private void BuildNavigation()
         {
             navigation.Clear();
-            navigation.Add(Text("Колесо выбора", "brand"));
+            navigation.Add(Text("The Колесо", "brand"));
             AddNavigation("Главная", Screen.Home, "home");
             AddNavigation("Новая сессия", Screen.Session, "add");
             AddNavigation(catalogName, Screen.Catalog, "catalog");
             AddNavigation("История", Screen.History, "history");
             AddNavigation("Музыка", Screen.Music, "music");
+            if (ActiveSession != null || database.Data.Sessions.Exists(s => s.Id == displayedSessionId))
+                AddNavigation("Колесо", Screen.Wheel, "wheel");
             var settings = AddNavigation("Настройки", Screen.Appearance, "settings");
             settings.AddToClassList("nav-bottom");
 
@@ -211,7 +217,7 @@ namespace AnimeWheel.Presentation
             Button menu = Button("", () => SetMenu(!menuOpen), "flat", "menu", "Меню");
             menu.AddToClassList("only-mobile");
             mobileHeader.Add(menu);
-            mobileHeader.Add(Text("Колесо выбора", "brand", "grow", "center-text"));
+            mobileHeader.Add(Text("The Колесо", "brand", "grow", "center-text"));
             Button appearance = Button("", () => Navigate(Screen.Appearance), "flat", "settings", "Настройки приложения");
             appearance.AddToClassList("only-mobile");
             mobileHeader.Add(appearance);
@@ -220,10 +226,22 @@ namespace AnimeWheel.Presentation
         private Button AddNavigation(string title, Screen screen, string icon)
         {
             bool selected = currentScreen == screen ||
-                (screen == Screen.Session && currentScreen == Screen.Wheel) ||
-                (screen == bracketOrigin && currentScreen == Screen.Bracket) ||
-                (screen == Screen.Session && currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel);
-            Button button = Button(title, () => Navigate(screen), selected ? "primary" : "flat", icon);
+                (screen == bracketOrigin && currentScreen == Screen.Bracket);
+            Button button = Button(title, () =>
+            {
+                if (screen == Screen.Wheel)
+                {
+                    wheelPanelOpen = false;
+                    if (ActiveSession is { } active && displayedSessionId != active.Id)
+                    {
+                        ResumeWheel(active);
+                        return;
+                    }
+                }
+                Navigate(screen);
+                if (screen == Screen.Wheel && automatic)
+                    ScheduleNextSpin();
+            }, selected ? "primary" : "flat", icon);
             button.AddToClassList("nav-item");
             navigation.Add(button);
             return button;
@@ -380,7 +398,20 @@ namespace AnimeWheel.Presentation
             var field = new TextField { multiline = multiline, value = value };
             field.textEdition.hidePlaceholderOnFocus = true;
             if (multiline)
+            {
                 field.verticalScrollerVisibility = ScrollerVisibility.Auto;
+                field.RegisterCallback<KeyDownEvent>(evt =>
+                {
+                    if (field.isReadOnly || !evt.shiftKey ||
+                        evt.keyCode is not (KeyCode.Return or KeyCode.KeypadEnter))
+                        return;
+                    int start = Math.Min(field.cursorIndex, field.selectIndex);
+                    int end = Math.Max(field.cursorIndex, field.selectIndex);
+                    field.value = field.value.Remove(start, end - start).Insert(start, "\n");
+                    field.SelectRange(start + 1, start + 1);
+                    evt.StopImmediatePropagation();
+                }, TrickleDown.TrickleDown);
+            }
             field.AddToClassList("field");
             field.EnableInClassList("multiline", multiline);
             return field;

@@ -51,6 +51,13 @@ namespace AnimeWheel.Presentation
                     Circle(12, 12, 9);
                     Line(12, 6, 12, 12, 16, 15);
                     break;
+                case "wheel":
+                    Circle(12, 12, 9);
+                    Circle(12, 12, 2, true);
+                    Line(12, 3, 12, 21);
+                    Line(4, 8, 20, 16);
+                    Line(4, 16, 20, 8);
+                    break;
                 case "music":
                     Line(8, 18, 8, 6, 20, 3, 20, 15);
                     Circle(5, 18, 3, true);
@@ -299,11 +306,23 @@ namespace AnimeWheel.Presentation
         }
 
         public float Angle { get; private set; }
+        public Label PointerTitle;
+        public VisualElement PointerColor;
+        private int pointed = -1;
 
         public void SetAngle(float angle)
         {
             Angle = angle;
             rotor.style.rotate = new Rotate(new Angle(angle));
+            if (PointerTitle == null || names.Count == 0) return;
+            float bearing = Mathf.Repeat(-angle, 360f);
+            int index = Array.BinarySearch(boundaries, bearing);
+            index = Math.Min(names.Count - 1, index < 0 ? ~index - 1 : index);
+            if (index == pointed) return;
+            pointed = index;
+            PointerTitle.text = names[index];
+            PointerTitle.tooltip = names[index];
+            PointerColor.style.backgroundColor = colors[index];
         }
 
         public void RefreshColors()

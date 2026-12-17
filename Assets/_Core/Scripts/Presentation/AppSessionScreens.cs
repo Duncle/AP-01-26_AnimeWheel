@@ -27,7 +27,7 @@ namespace AnimeWheel.Presentation
         private string maximumSeconds = "8";
         private bool uniformDuration;
         private int sessionTab;
-        private bool includeWatched = true;
+        private bool includeWatched;
         private bool useWeights;
         private bool startAutomatic;
         private readonly Dictionary<string, int> weights = new();
@@ -172,6 +172,7 @@ namespace AnimeWheel.Presentation
         private void PrepareSession(string pack, string mode)
         {
             ClearSubset();
+            includeWatched = false;
             sessionPack = PackNames().FirstOrDefault(name => LibraryKey(name) == LibraryKey(pack)) ?? OwnPack;
             sessionMode = Modes.Contains(mode) ? mode : NormalMode;
             weights.Clear();
@@ -611,6 +612,11 @@ namespace AnimeWheel.Presentation
 
         private void ResumeWheel(WheelSession session)
         {
+            if (displayedSessionId == session.Id && spinning != null)
+            {
+                Navigate(Screen.Wheel);
+                return;
+            }
             OpenWheel(session);
             if (session.Pending != null && spinning == null)
                 FinishSpin();
@@ -643,7 +649,7 @@ namespace AnimeWheel.Presentation
             {
                 landedOptions = WheelAudit.LastLandedOptions(session);
                 if (landedOptions != null)
-                    rotation = SectorAngle(landedOptions, last.Choice);
+                    rotation = SectorAngle(landedOptions, session.Id, last);
             }
             var sectors = landedOptions ?? options;
             bool nextMatch = bracket && session.Active && landedOptions != null;
@@ -671,8 +677,18 @@ namespace AnimeWheel.Presentation
             string title = showingMatch ? $"Матч {session.NextMatch + 1}"
                 : session.Winner >= 0 && !showEliminationLanding ? session.Candidates[session.Winner].Name
                 : last != null ? session.Candidates[last.Choice].Name
-                : options.Count > 0 ? "Крутка готова" : "Сессия прервана";
-            main.Add(Text(title, "wheel-result"));
+                : session.Active ? "" : "Сессия прервана";
+            bool live = session.Pending != null || (session.Active && !showingMatch && last == null);
+            var heading = Text(title, "wheel-result");
+            var dot = Element("participant-dot");
+            if (live)
+            {
+                var line = Row("pointer-title");
+                line.Add(dot);
+                line.Add(heading);
+                main.Add(line);
+            }
+            else main.Add(heading);
             string caption = session.Winner >= 0 && !showEliminationLanding ? "Победитель"
                 : session.Interrupted ? "Сессия прервана"
                 : randomBusy ? "Ожидаем случайные числа"
@@ -685,6 +701,11 @@ namespace AnimeWheel.Presentation
             var graphic = new WheelGraphic(themes, sectors.Select(item => session.Candidates[item.Index].Name).ToArray(),
                 elimination, sectors.Select(item => item.Units).ToArray(),
                 sectors.Select(item => themes.ParticipantColor(session, item.Index)).ToArray());
+            if (live)
+            {
+                graphic.PointerTitle = heading;
+                graphic.PointerColor = dot;
+            }
             wheelGraphic = graphic;
             graphic.SetAngle(rotation);
             var slot = Element("wheel-slot");
@@ -1019,34 +1040,15 @@ namespace AnimeWheel.Presentation
         {
             landedOptions = null;
             float initial = Mathf.Repeat(rotation, 360f);
-            float target = SectorAngle(session.Options(), step.Choice);
-            // Only the presentation varies. The recorded choice determines the landing.
-            double ramp = UnityEngine.Random.Range(0.10f, 0.15f);
-            double power = UnityEngine.Random.Range(1.35f, 2.8f);
-            double blend = UnityEngine.Random.value;
-            double area = ramp / 2 + (1 - ramp) * (blend / (power + 1) + (1 - blend) / 2);
-            double turns = Math.Max(3, Math.Round(step.Seconds * area * 1.8));
-            double travel = turns * 360 + Mathf.Repeat(target - initial, 360f);
+            float target = SectorAngle(session.Options(), session.Id, step);
+            var motion = new SpinMotion(step.Seconds, new System.Random(Guid.NewGuid().GetHashCode()));
+            double travel = motion.Turns * 360.0 + Mathf.Repeat(target - initial, 360f);
             double started = Time.unscaledTimeAsDouble;
             RenderPage();
             spinning = app.schedule.Execute(() =>
             {
                 double progress = Math.Min(1, (Time.unscaledTimeAsDouble - started) / step.Seconds);
-                double distance;
-                if (progress < ramp)
-                {
-                    double t = progress / ramp;
-                    distance = ramp * (t - Math.Sin(Math.PI * t) / Math.PI) / 2;
-                }
-                else
-                {
-                    // Integrate a mix of power and cosine braking curves from peak speed to zero.
-                    double t = (progress - ramp) / (1 - ramp);
-                    double polynomial = (1 - Math.Pow(1 - t, power + 1)) / (power + 1);
-                    double cosine = (t + Math.Sin(Math.PI * t) / Math.PI) / 2;
-                    distance = ramp / 2 + (1 - ramp) * (blend * polynomial + (1 - blend) * cosine);
-                }
-                rotation = (float)((initial + travel * distance / area) % 360);
+                rotation = (float)((initial + travel * motion.Distance(progress)) % 360);
                 if (currentScreen == Screen.Wheel)
                     wheelGraphic?.SetAngle(rotation);
                 if (progress >= 1f)
@@ -1054,14 +1056,18 @@ namespace AnimeWheel.Presentation
             }).Every(16);
         }
 
-        private static float SectorAngle(IReadOnlyList<WheelOption> options, int index)
+        private static float SectorAngle(IReadOnlyList<WheelOption> options, string sessionId, WheelStep step)
         {
-            int offset = 0;
-            int total = options.Sum(item => item.Units);
+            // Derive the same visual offset on skip, resume and repaint without consuming draw words.
+            int seed = 17;
+            foreach (char c in sessionId) seed = unchecked(seed * 31 + c);
+            double fraction = 0.045 + 0.91 * new System.Random(unchecked(seed + step.Number)).NextDouble();
+            long offset = 0;
+            long total = options.Sum(item => (long)item.Units);
             foreach (WheelOption option in options)
             {
-                if (option.Index == index)
-                    return Mathf.Repeat((float)(-(offset + option.Units * 0.5) * 360 / total), 360f);
+                if (option.Index == step.Choice)
+                    return Mathf.Repeat((float)(-(offset + option.Units * fraction) * 360 / total), 360f);
                 offset += option.Units;
             }
             return 0f;
@@ -1088,7 +1094,7 @@ namespace AnimeWheel.Presentation
                 return;
             }
             landedOptions = sectors;
-            rotation = SectorAngle(sectors, step.Choice);
+            rotation = SectorAngle(sectors, session.Id, step);
             if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel)
                 RenderPage();
             ScheduleNextSpin();

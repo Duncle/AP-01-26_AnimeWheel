@@ -422,3 +422,11 @@
 .field.pack-input { margin-top: 7px; height: 110px; }
 .compact .pack-row > .pack-weight { width: 61px; }
 .compact .participant-selection { margin-top: 10px; }
+
+.pointer-title { max-width: 100%; justify-content: center; }
+.pointer-title > .participant-dot { width: 25px; height: 25px; border-radius: 13px; margin-right: 10px; flex-shrink: 0; }
+.pointer-title > .wheel-result { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+
+.music-order { margin: 8px 12px; }
+.music-handle { width: 36px; height: 36px; align-items: center; justify-content: center; flex-shrink: 0; }
+.compact .music-list .table-row > .music-length { min-width: 57px; }

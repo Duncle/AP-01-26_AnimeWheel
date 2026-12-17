@@ -35,7 +35,7 @@ namespace AnimeWheel.Application
 
         public WheelSession Active => store.Sessions.LastOrDefault(session => session.Active);
 
-        public async Task Start(WheelSession session, CancellationToken request, CancellationToken lifetime)
+        public async Task Start(WheelSession session, int[] palette, CancellationToken request, CancellationToken lifetime)
         {
             await operation.WaitAsync(lifetime);
             try
@@ -56,6 +56,7 @@ namespace AnimeWheel.Application
                 }
                 await random.Generate(session, session.InitializeDraw, request);
                 lifetime.ThrowIfCancellationRequested();
+                session.SectorRgb = SectorColors.Assign(session, palette);
 
                 WheelSession previous = Active;
                 if (previous != null)

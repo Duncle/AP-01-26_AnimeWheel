@@ -89,6 +89,60 @@ foreach (var mode in Enum.GetValues<WheelMode>())
 }
 Console.WriteLine("Independent stages and long durations OK");
 
+// A session's colour snapshot is cosmetic. Every draw and audit must survive it unchanged.
+int[] palette = Enumerable.Range(0, SectorColors.Count)
+    .Select(i => (i * 47 % 256 << 16) | (i * 139 % 256 << 8) | (i * 71 % 256)).ToArray();
+foreach (var mode in Enum.GetValues<WheelMode>())
+foreach (int count in new[] { 2, 3, 5, 16, 31, 32, 33, 65, 400, 1000 })
+{
+    var roster = Enumerable.Range(0, count).Select(i => new WheelCandidate { Id = i.ToString(), Name = "Title" });
+    var session = WheelSession.Create(roster, "colors", mode, 4, 1, 1, null, true);
+    session.Id = $"colors-{mode}-{count}";
+    session.InitializeDraw(() => 4);
+    var hash = WheelAudit.ManifestHash(session);
+    var draw = session.DrawWords.ToArray();
+    var assigned = SectorColors.Assign(session, palette);
+    session.SectorRgb = assigned.ToArray();
+    Check(assigned.Length == count && assigned.All(palette.Contains), "Bad colour assignment");
+    Check(assigned.Distinct().Count() == Math.Min(count, palette.Length), "Unnecessary reuse of a colour");
+    Check(palette.Max(c => assigned.Count(x => x == c)) <= (count + 31) / 32, "Unbalanced palette");
+    Check(session.DrawWords.SequenceEqual(draw) && hash == WheelAudit.ManifestHash(session), "Colours changed the draw");
+    if (mode == WheelMode.Tournament)
+    {
+        foreach (var match in session.Matches.Where(m => m.Round == 0))
+            CheckRing(match.Slots.Select(s => assigned[s.Candidate]).ToArray());
+    }
+    else
+        CheckRing(assigned);
+
+    if (count > 65)
+        continue;
+    while (session.Active)
+    {
+        foreach (var item in session.Options())
+            Check(session.SectorRgb[item.Index] == assigned[item.Index], "Winner changed colour");
+        Check(session.Apply(session.Prepare(() => 4).Number), "Failed to apply draw");
+    }
+    Check(assigned.SequenceEqual(SectorColors.Assign(session, palette)), "Replay changed colours");
+}
+
+static void CheckRing(int[] rgb)
+{
+    if (rgb.Length > 1)
+        for (int i = 0; i < rgb.Length; i++)
+            Check(rgb[i] != rgb[(i + 1) % rgb.Length], "Identical neighbouring colours");
+}
+
+// Two complementary pairs with similar shades must not dominate both semifinals.
+var four = WheelSession.Create(participants.Take(4), "final", WheelMode.Tournament, 2, 1, 1, null, true);
+four.Id = "four-finalists";
+four.InitializeDraw(() => 4);
+var families = new[] { 0xFE0020, 0x00FEE0, 0x5010F0, 0xE0E000 };
+var shades = families.SelectMany(c => Enumerable.Range(0, 8).Select(i => c + i)).ToArray();
+int[] finalists = SectorColors.Assign(four, shades);
+Check(finalists.Select(c => c & 0xFFFFF0).Distinct().Count() == 4, "Finalists can receive near-identical shades");
+Console.WriteLine("Session colours, seams and tournament carry-over OK");
+
 // A uniform range overrides the stages. A zero range selects the saved timing rules.
 foreach (var mode in Enum.GetValues<WheelMode>())
 foreach (int uniform in new[] { 0, 7 })

@@ -249,7 +249,7 @@ namespace AnimeWheel.Presentation
                     dialog.Add(Text("Проверяем доступность источника.", "muted"));
                     dialog.Add(Button("Продолжить локально", request.Cancel, "gold"));
                 }
-                await sessions.Start(session, request.Token, lifetime.Token);
+                await sessions.Start(session, themes.SectorPalette(), request.Token, lifetime.Token);
                 if (disposed)
                     return;
                 OpenWheel(session);

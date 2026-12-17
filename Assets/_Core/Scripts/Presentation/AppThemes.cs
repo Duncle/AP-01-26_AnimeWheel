@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using AnimeWheel.Domain;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -18,16 +20,15 @@ namespace AnimeWheel.Presentation
         public enum Role
         {
             Background, Surface, Panel, Raised, Border, Text, Muted, Accent, OnAccent,
-            Gold, Error, Wheel1, Wheel2, Wheel3, Wheel4, Wheel5, Wheel6
+            Gold, Error, Wheel1
         }
 
-        public static readonly string[] Labels =
+        public static readonly string[] Labels = new[]
         {
             "Фон приложения", "Навигация", "Панели и поля", "Карточки и выделение", "Границы",
             "Основной текст", "Вторичный текст", "Основной акцент", "Текст на акценте",
-            "Золотой акцент", "Ошибки", "Сектор 1", "Сектор 2", "Сектор 3",
-            "Сектор 4", "Сектор 5", "Сектор 6"
-        };
+            "Золотой акцент", "Ошибки"
+        }.Concat(Enumerable.Range(1, SectorColors.Count).Select(n => $"Сектор {n}")).ToArray();
 
         private const string BuiltInId = "purple";
         private const string StorageKey = "AnimeWheel.Appearance.v1";
@@ -39,7 +40,10 @@ namespace AnimeWheel.Presentation
             {
                 "#21112E", "#2B1839", "#301D3F", "#412B4D", "#795482",
                 "#FBF2FF", "#D9C6E1", "#C485F5", "#180B22", "#FFDC72", "#FF8192",
-                "#FFD41A", "#FF712D", "#F52A88", "#9D20D8", "#1256EE", "#04C69F"
+                "#FECE11", "#FD8E1E", "#FC2CAB", "#932AF9", "#2960FC", "#01C0AE", "#FEBB0F", "#FEAC0F",
+                "#FC762C", "#FB603E", "#FB374D", "#FB2B5D", "#E426CD", "#D824D5", "#CA25EC", "#AE29F8",
+                "#7730FB", "#5737FC", "#1893FD", "#0FAFFD", "#07CDFE", "#02E3FE", "#01ECEE", "#01D3C2",
+                "#02B98E", "#03BE62", "#1DC83C", "#4BCF2A", "#88E120", "#CDEF0B", "#F3F109", "#FEE70B"
             }
         };
 
@@ -153,6 +157,26 @@ namespace AnimeWheel.Presentation
             palette[index] = color;
             Save();
             return true;
+        }
+
+        public int[] SectorPalette()
+        {
+            var result = new int[SectorColors.Count];
+            for (int i = 0; i < result.Length; i++)
+            {
+                Color32 c = palette[(int)Role.Wheel1 + i];
+                result[i] = c.r << 16 | c.g << 8 | c.b;
+            }
+            return result;
+        }
+
+        public Color ParticipantColor(WheelSession session, int index)
+        {
+            // Sessions saved before the palette upgrade have no colour snapshot.
+            if (session.SectorRgb == null || session.SectorRgb.Length != session.Candidates.Count)
+                session.SectorRgb = SectorColors.Assign(session, SectorPalette());
+            int rgb = session.SectorRgb[index];
+            return new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
         }
 
         public string ColorHex(int index) => "#" + ColorUtility.ToHtmlStringRGB(palette[index]);

@@ -86,6 +86,7 @@ namespace AnimeWheel.Domain
         public int DrawExternalOffset = -1;
         public List<WheelCandidate> Candidates = new();
         public int[] LiveWeights;
+        public int[] SectorRgb;
         public List<int> DrawWords = new();
         public List<WheelMatch> Matches = new();
         public List<WheelStep> Journal = new();

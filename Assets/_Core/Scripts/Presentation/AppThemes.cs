@@ -58,8 +58,24 @@ namespace AnimeWheel.Presentation
         private readonly Color[] palette = new Color[Labels.Length];
         private readonly Dictionary<(Color, bool), Texture2D> gradients = new();
 
+        private readonly List<AppTheme> presets = new();
+
         public AppThemes()
         {
+            presets.Add(builtIn);
+            Add("coral", "Ночное небо и коралл", "071932 0C233F 102C49 1E4160 7099BC F4FBFF C1D5E9 FF9689 24151B 61D7FF FF828D");
+            Add("emerald", "Изумруд и янтарь", "002419 063323 09412E 16563E 689F88 F5FFF8 B7DECD 83F8BF 05241A FFD247 FF938B");
+            Add("berry", "Черника и бирюза", "100D40 181650 201D63 343278 8383CB FAF8FF C8C6F0 80B7FF 101332 68F5E9 FF909F");
+            Add("graphite", "Графит и малина", "201D22 29262A 343035 494248 977785 FFF8FA DBCDD3 F95D90 240B15 FFC38E FF8991");
+            Add("mint", "Шоколад и мята", "29130E 391C12 482418 623727 B57F65 FFF7EF E9C8B6 B5FFD2 122416 FFBF60 FF9788");
+
+            void Add(string id, string title, string colors) => presets.Add(new AppTheme
+            {
+                id = id, title = title,
+                colors = colors.Split(' ').Select(hex => "#" + hex)
+                    .Concat(builtIn.colors.Skip((int)Role.Wheel1)).ToArray()
+            });
+
             if (PlayerPrefs.HasKey(StorageKey))
             {
                 try
@@ -74,7 +90,7 @@ namespace AnimeWheel.Presentation
 
             saved ??= new SavedThemes();
             saved.custom ??= new List<AppTheme>();
-            saved.custom.RemoveAll(theme => theme == null || string.IsNullOrEmpty(theme.id) || theme.id == BuiltInId);
+            saved.custom.RemoveAll(theme => theme == null || string.IsNullOrEmpty(theme.id) || presets.Exists(p => p.id == theme.id));
             foreach (AppTheme theme in saved.custom)
             {
                 if (theme.colors?.Length == Labels.Length)
@@ -88,15 +104,16 @@ namespace AnimeWheel.Presentation
             CacheLoadingTheme();
         }
 
-        public AppTheme Current => saved.custom.Find(theme => theme.id == saved.active) ?? builtIn;
-        public bool IsBuiltIn => Current == builtIn;
+        public AppTheme Current => presets.Find(theme => theme.id == saved.active) ?? saved.custom.Find(theme => theme.id == saved.active) ?? builtIn;
+        public bool IsBuiltIn => presets.Contains(Current);
         public Color this[Role role] => palette[(int)role];
 
         public IEnumerable<AppTheme> All
         {
             get
             {
-                yield return builtIn;
+                foreach (AppTheme preset in presets)
+                    yield return preset;
                 foreach (AppTheme theme in saved.custom)
                     yield return theme;
             }
@@ -134,7 +151,7 @@ namespace AnimeWheel.Presentation
             if (IsBuiltIn || string.IsNullOrWhiteSpace(title))
                 return false;
             title = title.Trim();
-            if (title == builtIn.title || saved.custom.Exists(theme => theme != Current && theme.title == title))
+            if (presets.Exists(p => p.title == title) || saved.custom.Exists(theme => theme != Current && theme.title == title))
                 return false;
             Current.title = title;
             Save();

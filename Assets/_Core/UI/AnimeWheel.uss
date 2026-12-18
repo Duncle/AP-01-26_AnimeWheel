@@ -3,7 +3,8 @@
 .body { flex-direction: row; flex-grow: 1; min-height: 0; }
 .page { flex-grow: 1; min-width: 0; min-height: 0; }
 .navigation { width: 215px; flex-shrink: 0; border-right-width: 1px; padding: 20px 11px 14px; }
-.brand { font-size: 22px; -unity-font-style: bold; margin: 0 5px 22px; white-space: nowrap; }
+.brand { font-size: 22px; -unity-font-style: bold; margin: 0 5px 1px; white-space: nowrap; }
+.version { font-size: 12px; margin: 0 6px 6px; }
 .button.nav-item { width: 100%; margin-bottom: 5px; justify-content: flex-start; font-size: 17px; min-height: 46px; }
 .button.nav-bottom { margin-top: auto; }
 .mobile-header { display: none; }

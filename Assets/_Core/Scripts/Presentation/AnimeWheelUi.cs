@@ -203,6 +203,7 @@ namespace AnimeWheel.Presentation
         {
             navigation.Clear();
             navigation.Add(Text("The Колесо", "brand"));
+            navigation.Add(Text("v" + UnityEngine.Application.version, "version", "muted"));
             AddNavigation("Главная", Screen.Home, "home");
             AddNavigation("Новая сессия", Screen.Session, "add");
             AddNavigation(catalogName, Screen.Catalog, "catalog");

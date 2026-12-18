@@ -1,0 +1,110 @@
+#wheel-hub, #hub-dialog, #hub-dialog * { box-sizing: border-box; }
+#wheel-hub[hidden], #wheel-hub [hidden], #hub-dialog [hidden] { display: none; }
+#wheel-hub {
+  position: fixed; z-index: 1; background: transparent; padding: 0; border: 0; border-radius: 50%;
+  transform: translate(-50%, -50%); touch-action: manipulation; cursor: pointer;
+}
+.hub-clip {
+  width: 100%; height: 100%; display: grid; grid-template: 100% / 100%; place-items: center;
+  border-radius: 50%; overflow: hidden; background: var(--hub-panel);
+  isolation: isolate;
+}
+.hub-clip img, #hub-dialog .gallery img {
+  display:block; width:100%; height:100%; min-width:0; min-height:0; object-fit:cover;
+}
+.hub-pencil {
+  display: grid; place-items: center; position:absolute; bottom: 3%; right: 3%; opacity: 0;
+  width: clamp(26px, 22%, 40px); aspect-ratio: 1; background: var(--hub-panel);
+  border: 2px solid var(--hub-gold); border-radius:50%; color:var(--hub-text);
+  transition: opacity .13s;
+}
+.hub-pencil svg { width: 60%; }
+#wheel-hub:is(:hover, :focus-visible) .hub-pencil { opacity:1; }
+#wheel-hub:focus-visible, #hub-dialog :focus-visible { outline:2px solid var(--hub-gold); outline-offset:2px; }
+#hub-dialog {
+  font: 16px system-ui, sans-serif; color: var(--hub-text); padding: 22px 26px 18px;
+  background: linear-gradient(140deg, var(--hub-raised), var(--hub-surface));
+  width:min(900px,95vw); max-width:none; height:610px; max-height:94vh; max-height:94dvh;
+  border:1px solid var(--hub-accent); border-radius:18px; box-shadow:0 12px 64px #0006;
+  overscroll-behavior:contain; scrollbar-color: var(--hub-accent) var(--hub-panel); scrollbar-width:thin;
+}
+#hub-dialog[open] { display:flex; flex-direction:column; }
+#hub-dialog::backdrop { background:#08050e8a; }
+#hub-dialog :is(header,nav,footer,label) { display:flex; align-items:center; gap:10px; }
+#hub-dialog header { justify-content:space-between; }
+#hub-dialog :is(h2,h3,p) { margin:0; }
+#hub-dialog h2 { font-size:clamp(22px,3vw,28px); }
+#hub-dialog h3 { font-size:19px; margin-bottom:12px; }
+#hub-dialog p { color:var(--hub-muted); font-size:14px; margin-top:10px; }
+#hub-dialog button {
+  color:inherit; font:inherit; font-weight:550; border:1px solid var(--hub-border);
+  border-radius:9px; padding:9px 18px; cursor:pointer; background:var(--hub-panel);
+}
+#hub-dialog button:enabled:hover { border-color:var(--hub-gold); }
+#hub-dialog button:disabled { opacity:.5; cursor:default; }
+#hub-dialog button.dismiss { border:none; font-size:28px; background:none; padding:0 7px; }
+#hub-dialog nav { margin:18px 0 14px; }
+#hub-dialog nav button { min-width:120px; }
+#hub-dialog :is(nav [aria-pressed=true], .apply) {
+  background:var(--hub-accent); color:var(--hub-ink); border-color:var(--hub-accent);
+}
+#hub-dialog section {
+  display:flex; flex:1; min-height:0; border-block:1px solid var(--hub-border); overflow:auto; padding:17px 0;
+  scrollbar-color: var(--hub-accent) var(--hub-panel); scrollbar-width:thin;
+}
+#hub-dialog .library { flex:1.2; min-width:0; padding-right:22px; border-right:1px solid var(--hub-border); }
+#hub-dialog .upload { display:flex; gap:9px; align-items:center; justify-content:center; width:100%; min-height:46px; }
+#hub-dialog .gallery {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:12px;
+  overflow:auto; max-height:260px; scrollbar-width:thin;
+}
+#hub-dialog .gallery > div { position:relative; }
+#hub-dialog .gallery button:first-child { width:100%; aspect-ratio:1.18; padding:0; overflow:hidden; display:block; }
+#hub-dialog .gallery img { position:absolute; inset:0; border-radius:9px; }
+#hub-dialog .gallery [aria-pressed=true]::after {
+  content:'✓'; position:absolute; inset:0; border:3px solid var(--hub-accent); border-radius:9px;
+  color:var(--hub-gold); text-shadow:0 1px 5px #000; text-align:left; padding-left:6px; font-size:22px;
+}
+#hub-dialog button.remove {
+  position:absolute; right:4px; top:4px; width:26px; height:26px; border-radius:50%;
+  font-size:18px; line-height:1; padding:0;
+}
+#hub-dialog button.remove:disabled { visibility:hidden; }
+#hub-dialog .preview { flex:1; padding:0 9px 0 22px; min-width:0; }
+#hub-dialog .library[hidden] + .preview {
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  min-height:100%; padding:0; margin-block:auto;
+}
+#hub-dialog .library[hidden] + .preview .mini-wheel { flex:none; width:min(80%,275px); margin:0; }
+#hub-dialog .mini-wheel {
+  width:min(92%,270px); aspect-ratio:1; border-radius:50%; display:grid; grid-template:100% / 100%; place-items:center;
+  margin:auto; background:linear-gradient(var(--hub-first) 50%,var(--hub-second) 50%);
+  border:2px solid var(--hub-gold);
+}
+#hub-dialog .hub-clip { width:25.84%; height:25.84%; border:2px solid var(--hub-gold); color:var(--hub-gold); font-size:clamp(14px,2.4vw,19px); }
+#hub-dialog label { margin-top:17px; }
+#hub-dialog input[type=range] {
+  appearance:none; cursor:pointer; flex:1; min-width:0; height:26px;
+  background:linear-gradient(var(--hub-border),var(--hub-border)) center / 100% 5px no-repeat;
+}
+#hub-dialog input::-webkit-slider-thumb {
+  appearance:none; width:17px; height:17px; border-radius:50%; background:var(--hub-accent); border:2px solid var(--hub-text);
+}
+#hub-dialog input::-moz-range-thumb {
+  width:14px; height:14px; border-radius:50%; background:var(--hub-accent); border:2px solid var(--hub-text);
+}
+#hub-dialog output { width:48px; text-align:right; }
+#hub-dialog footer { padding-top:16px; justify-content:flex-end; }
+#hub-dialog [role=alert] { color:var(--hub-error); margin-right:auto; font-size:14px; }
+@media (max-width:680px) {
+  #hub-dialog { padding:12px; font-size:14px; height:740px; }
+  #hub-dialog nav { margin:8px 0; }
+  #hub-dialog nav button { min-width:0; flex:auto; padding:10px 6px; }
+  #hub-dialog section { display:block; padding:10px 0; }
+  #hub-dialog .library { padding:0; border:none; }
+  #hub-dialog .preview { padding:10px 0 0; }
+  #hub-dialog .mini-wheel { width: min(45vw,185px); }
+  #hub-dialog .gallery { max-height:160px; }
+  #hub-dialog h3 { font-size:16px; margin-bottom:6px; }
+  #hub-dialog footer { padding-top:8px; flex-wrap:wrap; }
+}

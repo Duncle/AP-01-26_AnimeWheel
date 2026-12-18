@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Колесо</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=a0ef41a">
+  <link rel="stylesheet" href="hub.css?v=a0ef41a">
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #21112e; }
+    body { font: 16px system-ui, sans-serif; }
+    #unity-canvas { display: block; width: 100%; height: 100%; }
+    #loading {
+      --size: min(74vw, 51vh, 420px);
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      color: var(--text);
+      background-color: var(--background);
+      background-image: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent) 17%, transparent), transparent 72%);
+    }
+    @supports (height: 1dvh) {
+      #loading { --size: min(74vw, 51dvh, 420px); }
+    }
+    #loading[hidden] { display: none; }
+    .loader-content { position: relative; width: var(--size); }
+    .loader-title {
+      position: absolute;
+      bottom: 112%;
+      width: 100%;
+      margin: 0;
+      font-size: calc(var(--size) * .132);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -.045em;
+      white-space: nowrap;
+    }
+    .loader-title em { color: var(--gold); font: italic bold 1.04em Georgia, serif; }
+    #wheel {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: var(--background);
+      box-shadow: 0 12px 42px #0005, 0 0 36px color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    #wheel::after, #percent {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid var(--gold);
+    }
+    #wheel::after {
+      content: "";
+      background: radial-gradient(circle closest-side, #0006 30%, transparent 78%, #fff1 100%);
+    }
+    .rotor { position: absolute; inset: 0; }
+    #sectors { display: block; width: 100%; height: 100%; animation: turn 36s linear infinite; }
+    #sectors path {
+      stroke: var(--background);
+      stroke-width: .65;
+      opacity: .16;
+      transition: opacity .16s ease-out;
+    }
+    #sectors .lit { opacity: 1; }
+    #percent {
+      z-index: 1;
+      inset: 31%;
+      display: grid;
+      place-items: center;
+      background: var(--background);
+      color: var(--gold);
+      font-size: calc(var(--size) * .108);
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -.04em;
+      box-shadow: 0 0 18px #0005;
+    }
+    #loading-text { max-width: 24em; padding: 1em; }
+    #loading.finished .rotor { animation: finish-turn .68s cubic-bezier(.36, 0, .16, 1) forwards; }
+    #loading.finished #wheel { animation: flash .78s ease-in-out forwards; }
+    #loading.finished { animation: reveal .52s .48s ease-in-out forwards; }
+    @keyframes turn { to { transform: rotate(1turn); } }
+    @keyframes finish-turn { to { transform: rotate(72deg); } }
+    @keyframes flash {
+      0%, 100% { filter: brightness(1); }
+      54% { filter: brightness(1.7) drop-shadow(0 0 24px var(--gold)); transform: scale(1.045); }
+    }
+    @keyframes reveal { to { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      #sectors, #loading.finished .rotor, #loading.finished #wheel { animation: none; }
+      #loading.finished { animation-duration: .2s; animation-delay: .1s; }
+      #sectors path { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1" aria-label="The Колесо"></canvas>
+  <div id="loading">
+    <div class="loader-content">
+      <h1 class="loader-title"><em>The</em> Колесо</h1>
+      <div id="wheel" role="progressbar" aria-label="Загрузка" aria-valuenow="0">
+        <div class="rotor" aria-hidden="true">
+          <svg id="sectors" viewBox="-100 -100 200 200"></svg>
+        </div>
+        <div id="percent">0%</div>
+      </div>
+    </div>
+    <div id="loading-text" role="alert" hidden></div>
+  </div>
+  <script src="fflate-0.8.2.js?v=a0ef41a"></script>
+  <script>
+    // Unity reads Shift from its keyboard state, even when the Enter event has no modifiers.
+    // Release it for one input frame and restore it only if the physical key is still held.
+    (() => {
+      let shift = null, pending = false;
+      window.addEventListener("blur", () => { shift = null; pending = false; });
+      for (const type of ["keydown", "keypress", "keyup"]) {
+        window.addEventListener(type, event => {
+          if (!event.isTrusted) return;
+          if (event.key === "Shift") {
+            shift = type === "keydown" ? event.code : null;
+            return;
+          }
+          if (event.key !== "Enter" || event.ctrlKey || event.metaKey || event.altKey ||
+              event.target.id !== "unity-canvas" || (!event.shiftKey && !pending)) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (type === "keyup") { pending = false; return; }
+          if (type !== "keydown" || event.repeat) return;
+          pending = true;
+          const fire = (type, key, code, keyCode, shiftKey = false) =>
+            event.target.dispatchEvent(new KeyboardEvent(type, {
+              key, code, keyCode, which: keyCode, charCode: type === "keypress" ? 13 : 0,
+              shiftKey, bubbles: true, cancelable: true
+            }));
+          fire("keyup", "Shift", shift || "ShiftLeft", 16);
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            fire("keydown", "Enter", "Enter", 13);
+            fire("keypress", "Enter", "Enter", 13);
+            requestAnimationFrame(() => {
+              fire("keyup", "Enter", "Enter", 13);
+              if (shift) fire("keydown", "Shift", shift, 16, true);
+            });
+          }));
+        }, true);
+      }
+    })();
+  </script>
+  <script src="music.js?v=a0ef41a"></script>
+  <script src="hub.js?v=a0ef41a"></script>
+  <script>
+    const canvas = document.getElementById("unity-canvas");
+    const loading = document.getElementById("loading");
+    const wheel = document.getElementById("wheel");
+    const percent = document.getElementById("percent");
+    const sectors = document.getElementById("sectors");
+    const sectorCount = 16;
+
+    function loadingColors() {
+      try {
+        const saved = localStorage.getItem("AnimeWheel.loading.v1:" + location.pathname)?.split(",");
+        if (saved?.length === sectorCount + 4 && saved.every(color => /^#[0-9a-f]{6}$/i.test(color)))
+          return saved;
+      } catch {
+        // A private browsing context may disallow local storage.
+      }
+      // AppThemes' built-in colors and WheelGraphic's 16 sectors for the first visit.
+      return [
+        "#21112e", "#fbf2ff", "#ffdc72", "#c485f5",
+        "#ffd41a", "#ffaf21", "#ff8a28", "#fe6838",
+        "#fa4e5a", "#f6337d", "#df289c", "#be24ba",
+        "#9d20d8", "#6934e0", "#3548e9", "#1064e4",
+        "#0b8ec7", "#06b8a9", "#43ca7e", "#a1cf4c"
+      ];
+    }
+    const [background, text, gold, accent, ...colors] = loadingColors();
+    for (const [name, color] of Object.entries({background, text, gold, accent}))
+      loading.style.setProperty("--" + name, color);
+    const angle = 2 * Math.PI / sectorCount;
+    const wedge = "M0 0 L0 -100 A100 100 0 0 1 " + (100 * Math.sin(angle)) + " " + (-100 * Math.cos(angle)) + " Z";
+    colors.forEach((color, index) => {
+      const sector = document.createElementNS(sectors.namespaceURI, "path");
+      sector.setAttribute("d", wedge);
+      sector.setAttribute("fill", color);
+      sector.setAttribute("transform", "rotate(" + index * 360 / sectorCount + ")");
+      sectors.appendChild(sector);
+    });
+
+    let target = 0;
+    let displayed = 0;
+    let lit = 0;
+    let frame = 0;
+    let lastFrame = 0;
+    let failed = false;
+    function advance(now) {
+      frame = 0;
+      // Smooth out jumps on cached launches without skipping sectors after a long frame.
+      const step = Math.min(100 / sectorCount, Math.max(0, now - lastFrame) / 8);
+      lastFrame = now;
+      displayed = Math.min(target, displayed + step);
+      percent.textContent = Math.floor(displayed) + "%";
+      wheel.setAttribute("aria-valuenow", Math.floor(displayed));
+      const count = Math.floor(displayed * sectorCount / 100);
+      while (lit < count) sectors.children[lit++].classList.add("lit");
+      if (displayed < target) frame = requestAnimationFrame(advance);
+      if (displayed === 100) {
+        loading.addEventListener("animationend", event => {
+          if (event.animationName === "reveal") loading.hidden = true;
+        });
+        loading.classList.add("finished");
+      }
+    }
+    function updateProgress(value) {
+      if (failed || value <= target) return;
+      target = value;
+      if (!frame) {
+        lastFrame = performance.now();
+        frame = requestAnimationFrame(advance);
+      }
+    }
+    const config = {
+      arguments: [],
+      dataUrl: "Build/web-a0ef41a.data.unityweb",
+      frameworkUrl: "Build/web-a0ef41a.framework.js.unityweb",
+      codeUrl: "Build/web-a0ef41a.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "DefaultCompany",
+      productName: "AP-01-26_AnimeWheel",
+      productVersion: "1.1.0",
+      matchWebGLToCanvasSize: true,
+      // UI Toolkit uses a fixed pixel scale. Keep layout widths in CSS pixels.
+      devicePixelRatio: 1,
+      autoSyncPersistentDataPath: true
+    };
+    function showLoadError() {
+      failed = true;
+      cancelAnimationFrame(frame);
+      document.querySelector(".loader-content").hidden = true;
+      const message = document.getElementById("loading-text");
+      message.textContent = "Не удалось загрузить приложение. Обновите страницу.";
+      message.hidden = false;
+    }
+    const menuReady = new Promise(resolve =>
+      window.addEventListener("anime-wheel-menu-ready", resolve, { once: true }));
+    const loader = document.createElement("script");
+    loader.src = "Build/web-a0ef41a.loader.js";
+    loader.onerror = showLoadError;
+    loader.onload = async () => {
+      try {
+        await createUnityInstance(canvas, config, value => updateProgress(Math.min(99, Math.floor(value * 100))));
+        await menuReady;
+        updateProgress(100);
+      } catch (error) {
+        console.error(error);
+        showLoadError();
+      }
+    };
+    document.body.appendChild(loader);
+  </script>
+</body>
+</html>

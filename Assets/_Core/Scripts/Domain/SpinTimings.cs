@@ -28,7 +28,7 @@ namespace AnimeWheel.Domain
         };
         public List<TimingRule> Tournament = new()
         {
-            new(0, 3, 5), new(1, 10, 15), new(2, 20, 30), new(3, 45, 60)
+            new(0, 3, 8), new(1, 10, 25), new(2, 20, 45), new(3, 1, 420)
         };
 
         public SpinTimings Copy() => new()

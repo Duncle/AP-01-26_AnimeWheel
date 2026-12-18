@@ -14,6 +14,7 @@ namespace AnimeWheel.Domain
         public string Id;
         public string Name;
         public string Adviser;
+        public bool Reddit;
         public int Weight = 1;
     }
 
@@ -105,7 +106,7 @@ namespace AnimeWheel.Domain
         {
             var snapshot = candidates.Select(item => new WheelCandidate
             {
-                Id = item.Id, Name = item.Name, Adviser = item.Adviser, Weight = item.Weight
+                Id = item.Id, Name = item.Name, Adviser = item.Adviser, Reddit = item.Reddit, Weight = item.Weight
             }).ToList();
             if (!Enum.IsDefined(typeof(WheelMode), mode) ||
                 snapshot.Count < (mode == WheelMode.Ordinary ? 1 : 2) || snapshot.Count > 1000)

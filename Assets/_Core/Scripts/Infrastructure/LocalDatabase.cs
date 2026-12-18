@@ -15,6 +15,7 @@ namespace AnimeWheel.Infrastructure
         public string Name;
         public string Advisers;
         public string Status;
+        public bool Reddit;
         public bool ManualWin;
         public string ManualWinDate = "";
         public string Started = "";

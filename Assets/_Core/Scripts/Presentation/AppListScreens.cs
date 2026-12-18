@@ -275,6 +275,7 @@ namespace AnimeWheel.Presentation
                 else
                 {
                     existing.Frozen |= title.Frozen;
+                    existing.Reddit |= title.Reddit;
                     if (title.ManualWin)
                     {
                         existing.ManualWin = true;

@@ -233,26 +233,26 @@ namespace AnimeWheel.Infrastructure
                 return JsonUtility.ToJson(data, true);
 
             var output = new StringBuilder();
-            WriteRow(output, CatalogColumns.Concat(new[] { "manualWin", "manualWinDate" }).ToArray());
+            WriteRow(output, CatalogColumns.Concat(new[] { "manualWin", "manualWinDate", "reddit" }).ToArray());
             foreach (CatalogTitle title in data.Titles)
                 WriteRow(output, "title", title.Id, title.Name, "", title.Advisers, title.Status,
                     title.Started, title.Finished, title.Frozen ? "true" : "false", "",
-                    title.ManualWin ? "true" : "false", title.ManualWinDate ?? "");
+                    title.ManualWin ? "true" : "false", title.ManualWinDate ?? "", title.Reddit ? "true" : "false");
             foreach (CatalogGroup group in data.Groups)
             {
-                WriteRow(output, "group", group.Id, group.Name, "", "", "", "", "", "", "", "", "");
+                WriteRow(output, "group", group.Id, group.Name, "", "", "", "", "", "", "", "", "", "");
                 foreach (string id in group.TitleIds)
                     WriteRow(output, "member", id, "", group.WeightOf(id).ToString(CultureInfo.InvariantCulture),
-                        "", "", "", "", "", group.Id, "", "");
+                        "", "", "", "", "", group.Id, "", "", "");
             }
             for (int i = 0; i < data.Packs.Count; i++)
             {
                 TextPack pack = data.Packs[i];
                 string id = (i + 1).ToString(CultureInfo.InvariantCulture);
-                WriteRow(output, "pack", id, pack.Name, "", "", "", "", "", "", "", "", "");
+                WriteRow(output, "pack", id, pack.Name, "", "", "", "", "", "", "", "", "", "");
                 foreach (WheelCandidate entry in pack.Entries)
                     WriteRow(output, "entry", entry.Id, entry.Name, entry.Weight.ToString(CultureInfo.InvariantCulture),
-                        entry.Adviser, "", "", "", "", id, "", "");
+                        entry.Adviser, "", "", "", "", id, "", "", "");
             }
             return output.ToString();
         }
@@ -284,8 +284,11 @@ namespace AnimeWheel.Infrastructure
 
             var rows = ReadCsv(text);
             var catalog = new AnimeData();
-            bool extended = rows.Count > 0 && rows[0].Fields.SequenceEqual(
-                CatalogColumns.Concat(new[] { "manualWin", "manualWinDate" }), StringComparer.OrdinalIgnoreCase);
+            var extendedColumns = CatalogColumns.Concat(new[] { "manualWin", "manualWinDate" });
+            bool redditColumn = rows.Count > 0 && rows[0].Fields.SequenceEqual(
+                extendedColumns.Append("reddit"), StringComparer.OrdinalIgnoreCase);
+            bool extended = redditColumn || rows.Count > 0 && rows[0].Fields.SequenceEqual(
+                extendedColumns, StringComparer.OrdinalIgnoreCase);
             if (!extended && (rows.Count == 0 || !rows[0].Fields.SequenceEqual(CatalogColumns, StringComparer.OrdinalIgnoreCase)))
                 return CatalogFromTitles(ReadParticipants(text, true), defaultGroup);
 
@@ -302,13 +305,16 @@ namespace AnimeWheel.Infrastructure
                     case "title":
                         if (!bool.TryParse(values[8], out bool frozen))
                             throw CsvError(row, "поле frozen должно быть true или false.");
+                        bool reddit = false;
+                        if (redditColumn && !bool.TryParse(values[12], out reddit))
+                            throw CsvError(row, "поле reddit должно быть true или false.");
                         bool marked = false;
                         if (extended && !bool.TryParse(values[10], out marked))
                             throw CsvError(row, "поле manualWin должно быть true или false.");
                         catalog.Titles.Add(new CatalogTitle(values[2], values[4], values[5])
                         {
                             Id = id, Started = values[6], Finished = values[7], Frozen = frozen,
-                            ManualWin = marked, ManualWinDate = marked ? values[11] : ""
+                            Reddit = reddit, ManualWin = marked, ManualWinDate = marked ? values[11] : ""
                         });
                         break;
                     case "group":

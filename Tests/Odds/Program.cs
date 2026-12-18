@@ -143,13 +143,17 @@ int[] finalists = SectorColors.Assign(four, shades);
 Check(finalists.Select(c => c & 0xFFFFF0).Distinct().Count() == 4, "Finalists can receive near-identical shades");
 Console.WriteLine("Session colours, seams and tournament carry-over OK");
 
+Check(new SpinTimings().Tournament.Select(stage => (stage.Min, stage.Max))
+    .SequenceEqual(new[] { (3, 8), (10, 25), (20, 45), (1, 420) }), "Wrong default tournament ranges");
+
 // A uniform range overrides the stages. A zero range selects the saved timing rules.
 foreach (var mode in Enum.GetValues<WheelMode>())
 foreach (int uniform in new[] { 0, 7 })
 {
     var entries = Enumerable.Range(1, 5).Select(i => new WheelCandidate
-        { Id = i.ToString(), Name = i.ToString(), Weight = 1 });
+        { Id = i.ToString(), Name = i.ToString(), Weight = 1, Reddit = i == 1 });
     var spin = WheelSession.Create(entries, "audit", mode, 2, uniform, uniform, new SpinTimings(), true);
+    Check(spin.Candidates[0].Reddit && !spin.Candidates[1].Reddit, "Lost Reddit flag in snapshot");
     spin.ManifestHash = WheelAudit.ManifestHash(spin);
     spin.FriendCode = "challenge";
     spin.InitializeDraw(() => 4);

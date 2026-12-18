@@ -225,6 +225,15 @@ namespace AnimeWheel.Presentation
         {
             target.Clear();
             var winners = CatalogWinnerIds();
+            var dates = new Dictionary<string, DateTime>();
+            foreach (var session in database.Data.Sessions.Where(s => s.Winner >= 0))
+            {
+                if (!DateTime.TryParse(session.WonAt, out var date) && !DateTime.TryParse(session.Created, out date))
+                    continue;
+                string id = session.Candidates[session.Winner].Id;
+                if (!dates.TryGetValue(id, out var old) || date.ToLocalTime().Date > old)
+                    dates[id] = date.ToLocalTime().Date;
+            }
             IEnumerable<CatalogTitle> titles = VisibleCatalog().Where(title =>
                 (catalogPack == AllCatalogPacks || TitleInGroup(title, catalogPack)) &&
                 (catalogFilter == CatalogFilters[0] ||
@@ -299,6 +308,11 @@ namespace AnimeWheel.Presentation
                     row.AddToClassList("select-row");
                     row.AddToClassList("library-select-button");
                     bool won = winners.Contains(title.Id);
+                    dates.TryGetValue(title.Id, out DateTime latest);
+                    if (title.ManualWin && DateTime.TryParseExact(title.ManualWinDate, "yyyy-MM-dd",
+                            CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime manual) && manual > latest)
+                        latest = manual;
+                    string wonText = !won ? "Нет" : latest == default ? "Без даты" : latest.ToString("dd.MM.yyyy");
                     row.tooltip = title.Name;
                     if (title == catalogSelection && catalogDetailsVisible)
                     {
@@ -312,7 +326,7 @@ namespace AnimeWheel.Presentation
                         VisualElement labels = Element("catalog-cell-name");
                         labels.Add(Text(title.Name, "strong"));
                         string advisers = string.IsNullOrEmpty(title.Advisers) ? string.Empty : title.Advisers + " · ";
-                        labels.Add(Text(advisers + (won ? "Выпадал · Да" : "Выпадал · Нет"), "small", "muted"));
+                        labels.Add(Text(advisers + "Выпадал · " + wonText, "small", "muted"));
                         row.Add(labels);
                         if (title.Frozen)
                             row.Add(CatalogFrostIcon());
@@ -323,7 +337,7 @@ namespace AnimeWheel.Presentation
                         row.Add(Text(title.Name, "strong", "catalog-cell-name"));
                         row.Add(Text(string.IsNullOrEmpty(title.Advisers) ? "—" : title.Advisers));
                         VisualElement status = Element("catalog-table-cell");
-                        status.Add(LibraryChip(won ? "Да" : "Нет", won ? "gold-text" : null));
+                        status.Add(LibraryChip(wonText, won ? "gold-text" : null));
                         row.Add(status);
                         row.Add(Text(title.Frozen ? "Заморожен" : won ? "По настройке" : "Участвует",
                             title.Frozen ? "gold-text" : "catalog-admission"));
@@ -433,10 +447,11 @@ namespace AnimeWheel.Presentation
                 string label = exact ? "Победа" : "Победная сессия от";
                 detail.Add(Text($"{label} {when.ToLocalTime():dd.MM.yyyy}", "gold-text"));
             }
+            var reddit = SettingSwitch("Совет с Reddit", title?.Reddit == true);
+            detail.Add(reddit);
             var marked = SettingSwitch("Выпадал вне колеса", title?.ManualWin == true);
-            var winDate = Field(title?.ManualWinDate ?? "");
-            winDate.textEdition.placeholder = "ГГГГ-ММ-ДД";
-            var dateLine = FieldLine("Дата (необязательно)", winDate);
+            string winDate = title?.ManualWinDate ?? "";
+            var dateLine = FieldLine("Дата выпадения", DateButton(winDate, value => winDate = value));
             dateLine.EnableInClassList("hidden", !marked.value);
             marked.RegisterValueChangedCallback(evt => dateLine.EnableInClassList("hidden", !evt.newValue));
             detail.Add(marked);
@@ -476,10 +491,6 @@ namespace AnimeWheel.Presentation
                     message = "Введите название тайтла.";
                 else if (VisibleCatalog().Any(other => other != title && LibraryKey(other.Name) == LibraryKey(titleName)))
                     message = "Тайтл с таким названием уже в базе.";
-                else if (marked.value && !string.IsNullOrWhiteSpace(winDate.value) &&
-                    (!DateTime.TryParseExact(winDate.value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                        DateTimeStyles.None, out DateTime day) || day > DateTime.Today))
-                    message = "Укажите прошедшую дату или сегодня в формате ГГГГ-ММ-ДД.";
                 else if (groups.Any(group => !GroupNameAvailable(group, database.Data.FindGroup(group))))
                     message = "Название группы совпадает с паком или системным пунктом.";
                 if (message != null)
@@ -493,8 +504,9 @@ namespace AnimeWheel.Presentation
                 if (!ChangeData(() =>
                 {
                     entry.Name = titleName;
+                    entry.Reddit = reddit.value;
                     entry.ManualWin = marked.value;
-                    entry.ManualWinDate = marked.value ? winDate.value.Trim() : "";
+                    entry.ManualWinDate = marked.value ? winDate : "";
                     entry.Advisers = MergeLibraryAdvisers(string.Empty, advisers.value);
                     StoreTitle(entry);
                     SetTitleGroups(entry, groups);
@@ -510,6 +522,111 @@ namespace AnimeWheel.Presentation
                 catalogDetailsVisible = true;
                 finish();
             }, "gold"));
+        }
+
+        private Button DateButton(string value, Action<string> change)
+        {
+            DateTime? selected = DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date) ? date : null;
+            string Display() => selected?.ToString("dd.MM.yyyy") ?? "Необязательно";
+            var field = Button(Display(), null, "", "calendar");
+            field.AddToClassList("date-field");
+            field.RegisterCallback<DetachFromPanelEvent>(_ => { if (choiceAnchor == field) CloseChoices(); });
+            field.clicked += () => OpenCalendar(field, selected, day =>
+            {
+                selected = day;
+                field.Q<Label>().text = Display();
+                change(day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
+            });
+            return field;
+        }
+
+        private void OpenCalendar(Button field, DateTime? selected, Action<DateTime?> change)
+        {
+            CloseChoices();
+            choiceAnchor = field;
+            var shade = choicePopup = Element("choice-layer");
+            app.Add(shade);
+            shade.RegisterCallback<PointerDownEvent>(evt => { if (evt.target == shade) CloseChoices(); });
+            var popup = new ScrollView { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+            popup.AddToClassList("calendar-popup");
+            popup.AddToClassList("edge");
+            popup.AddToClassList("panel");
+            shade.Add(popup);
+            var rect = app.WorldToLocal(field.worldBound);
+            float width = Math.Min(352, app.layout.width - 16);
+            float height = Math.Min(354, app.layout.height - 16);
+            popup.style.width = width;
+            popup.style.height = height;
+            popup.style.left = Math.Clamp(rect.xMax - width, 8, app.layout.width - width - 8);
+            float top = rect.yMax + 6;
+            if (top + height > app.layout.height - 8) top = rect.yMin - height - 6;
+            popup.style.top = Math.Clamp(top, 8, app.layout.height - height - 8);
+            DateTime today = DateTime.Today;
+            DateTime month = selected ?? today;
+            month = new DateTime(month.Year, month.Month, 1);
+            var culture = CultureInfo.GetCultureInfo("ru-RU");
+            void Pick(DateTime? day)
+            {
+                change(day);
+                CloseChoices();
+            }
+            void Draw(bool months)
+            {
+                popup.contentContainer.Clear();
+                var header = Row("between");
+                int step = months ? 12 : 1;
+                var prev = Button("‹", () => { month = month.AddMonths(-step); Draw(months); }, "flat");
+                prev.SetEnabled(month.Year > 1 || (!months && month.Month > 1));
+                header.Add(prev);
+                string name = months ? month.Year.ToString() : culture.TextInfo.ToTitleCase(month.ToString("MMMM yyyy", culture));
+                var toggle = Button(name, () => Draw(!months), "flat");
+                header.Add(toggle);
+                var next = Button("›", () => { month = month.AddMonths(step); Draw(months); }, "flat");
+                next.SetEnabled(months ? month.Year < today.Year : month.AddMonths(1) <= today);
+                header.Add(next);
+                popup.Add(header);
+                var grid = Row("wrap", "calendar-grid");
+                popup.Add(grid);
+                if (months)
+                {
+                    for (int i = 1; i <= 12; i++)
+                    {
+                        var first = new DateTime(month.Year, i, 1);
+                        var cell = Button(first.ToString("MMM", culture), () => { month = first; Draw(false); },
+                            first == month ? "primary" : "flat");
+                        cell.SetEnabled(first <= today);
+                        cell.AddToClassList("calendar-month");
+                        grid.Add(cell);
+                    }
+                }
+                else
+                {
+                    foreach (string day in new[] { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" })
+                        grid.Add(Text(day, "calendar-day", "muted", "small", "center-text"));
+                    int offset = ((int)month.DayOfWeek + 6) % 7;
+                    for (int i = 0; i < offset; i++) grid.Add(Element("calendar-day"));
+                    for (int i = 0; i < DateTime.DaysInMonth(month.Year, month.Month); i++)
+                    {
+                        var day = month.AddDays(i);
+                        var cell = Button(day.Day.ToString(), () => Pick(day), day == selected ? "primary" : "flat");
+                        cell.AddToClassList("calendar-day");
+                        if (day == today) cell.AddToClassList("gold-edge");
+                        cell.SetEnabled(day <= today);
+                        grid.Add(cell);
+                    }
+                }
+                popup.Add(Rule());
+                var footer = Row("between");
+                footer.Add(Button("Очистить", () => Pick(null), "flat"));
+                var now = Button("Сегодня", () => Pick(today), "flat");
+                now.AddToClassList("gold-text");
+                footer.Add(now);
+                popup.Add(footer);
+                themes.Apply(popup);
+                toggle.schedule.Execute(toggle.Focus);
+            }
+            Draw(false);
         }
 
         private void StoreTitle(CatalogTitle title)
@@ -953,7 +1070,7 @@ namespace AnimeWheel.Presentation
             if (entry.Completed)
             {
                 string winnerId = entry.Wheel.Candidates[entry.Wheel.Winner].Id;
-                if (catalogTitles.Any(title => title.Id == winnerId) &&
+                if (catalogTitles.Any(title => title.Id == winnerId && !title.ManualWin) &&
                     !database.Data.Sessions.Any(other => other.Id != entry.Wheel.Id && other.Winner >= 0 &&
                         other.Candidates[other.Winner].Id == winnerId))
                     dialog.Add(Text("Это единственная победа тайтла. В каталоге исчезнет отметка «Выпадал».", "gold-text"));

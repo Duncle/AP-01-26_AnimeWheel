@@ -118,3 +118,12 @@
 .catalog-page, .catalog-layout { flex-grow: 1; flex-basis: 0; min-height: 0; }
 .catalog-layout { align-items: stretch; }
 .catalog-layout > .split-main, .catalog-layout > .catalog-side { min-height: 0; }
+
+.field-line > .button.date-field { width: 52%; flex-shrink: 0; flex-direction: row-reverse; justify-content: space-between; padding: 3px 7px; }
+.date-field > .icon { margin-right: 0; }
+.calendar-popup { position: absolute; border-width: 1px; border-radius: 12px; padding: 9px; }
+.calendar-popup .rule { margin: 4px 0; }
+.calendar-popup .calendar-grid { height: 245px; align-content: flex-start; }
+.calendar-grid .calendar-day { width: 14.28%; height: 35px; min-height: 35px; padding: 0; margin: 0; }
+.calendar-grid .calendar-day.gold-edge { border-width: 2px; }
+.calendar-grid .calendar-month { width: 33.3%; height: 59px; }

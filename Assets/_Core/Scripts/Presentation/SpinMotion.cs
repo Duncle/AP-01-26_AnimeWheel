@@ -10,12 +10,9 @@ namespace AnimeWheel.Presentation
 
         public SpinMotion(int seconds, Random random)
         {
-            double ramp = seconds * (0.10 + random.NextDouble() * 0.05);
-            bool abrupt = random.NextDouble() < 0.3;
-            double brake = abrupt ? Math.Min(seconds * 0.55, 0.5 + 2 * random.NextDouble())
-                                  : (seconds - ramp) * (0.6 + 0.4 * random.NextDouble());
-            double power = 1.1 + random.NextDouble() * 1.2;
-            int samples = Math.Max(100, seconds * 20);
+            double ramp = Math.Min(1.2, seconds * 0.14);
+            double brake = Math.Min(seconds * 0.52, 1.6 + random.NextDouble() * 2.4);
+            int samples = (int)Math.Clamp(seconds * 30L, 120L, 120000L);
             distance = new double[samples + 1];
             double dt = (double)seconds / samples;
             double start = ramp, end = ramp, from = 1, to = 1;
@@ -30,18 +27,18 @@ namespace AnimeWheel.Presentation
                     if (time >= end)
                     {
                         start = end;
-                        end += 0.13 + random.NextDouble() * 0.48;
+                        end += 0.28 + random.NextDouble() * 0.36;
                         from = to;
-                        to = 0.2 + random.NextDouble() * 0.8;
+                        to = 0.93 + random.NextDouble() * 0.14;
                     }
                     speed = from + (to - from) * Smooth((time - start) / (end - start));
                     double remaining = (seconds - time) / brake;
                     if (remaining < 1)
-                        speed *= abrupt ? Smooth(remaining) : Math.Pow(remaining, power);
+                        speed *= Smooth(remaining);
                 }
                 distance[i] = distance[i - 1] + speed * dt;
             }
-            Turns = Math.Max(2, Math.Round(distance[samples] * 2.4));
+            Turns = Math.Max(2, Math.Round(distance[samples] * 1.5));
         }
 
         private static double Smooth(double t) => t * t * (3 - 2 * t);

@@ -15,15 +15,41 @@ namespace AnimeWheel.Presentation
         private Button PackMenu(string pack)
         {
             return ActionsMenu($"Действия с паком «{pack}»",
-                new[] { "Изменить состав", "Переименовать", "Удалить" }, action =>
+                FindTextPack(pack) == null
+                    ? new[] { "Изменить состав", "Переименовать", "Удалить" }
+                    : new[] { "Изменить состав", "В каталог", "Переименовать", "Удалить" }, action =>
                 {
                     switch (action)
                     {
                         case "Изменить состав": EditPack(pack); break;
                         case "Переименовать": RenamePack(pack); break;
                         case "Удалить": DeletePack(pack); break;
+                        case "В каталог": MoveToCatalog(FindTextPack(pack)); break;
                     }
                 });
+        }
+
+        private void MoveToCatalog(TextPack pack)
+        {
+            if (RepeatedTitles(pack.Entries))
+            {
+                Notify("Повторяющиеся названия", "Сначала уберите повторы через «Изменить состав».");
+                return;
+            }
+            var dialog = Dialog("Перенести пак в каталог?");
+            dialog.Add(Text("Веса сохранятся. Пак станет группой каталога. К нему будут применяться фильтры заморозки и прошлых побед.", "muted"));
+            dialog.Add(Actions(Button("Отмена", CloseOverlay), Button("Перенести", () =>
+            {
+                if (!ChangeData(() =>
+                {
+                    database.Data.Packs.Remove(pack);
+                    StorePack(pack.Name, pack.Entries);
+                })) return;
+                if (sessionPack == pack.Name)
+                    PrepareSession(sessionPack, sessionMode);
+                CloseOverlay();
+                RenderPage();
+            }, "primary")));
         }
 
         private void RenamePresetSource(string previous, string current)

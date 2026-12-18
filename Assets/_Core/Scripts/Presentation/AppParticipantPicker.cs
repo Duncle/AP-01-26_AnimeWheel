@@ -82,7 +82,7 @@ namespace AnimeWheel.Presentation
                 if (selected.Any(item => item.Weight is < 1 or > 1000))
                     Notify("Проверьте веса", "Укажите целые веса от 1 до 1000.");
                 else
-                    SavePack(selected, FindTextPack(sessionPack) == null);
+                    SavePack(selected);
             }, "gold", "download")));
         }
 

@@ -41,6 +41,7 @@ namespace AnimeWheel.Presentation
         private IVisualElementScheduledItem spinning;
         private IVisualElementScheduledItem autoSpin;
         private WheelOption[] landedOptions;
+        private double celebrationStart = -10;
         private bool automatic;
         private bool showEliminated;
 #if !UNITY_EDITOR
@@ -454,7 +455,7 @@ namespace AnimeWheel.Presentation
         }
 
         private static WheelCandidate CopyCandidate(WheelCandidate item) =>
-            new() { Id = item.Id, Name = item.Name, Adviser = item.Adviser, Weight = item.Weight };
+            new() { Id = item.Id, Name = item.Name, Adviser = item.Adviser, Reddit = item.Reddit, Weight = item.Weight };
 
         private List<WheelCandidate> DraftCandidates() =>
             (importedDraft ?? ReadDraftLines()).Select(CopyCandidate).ToList();
@@ -476,7 +477,7 @@ namespace AnimeWheel.Presentation
         }
 
         private static WheelCandidate Candidate(CatalogTitle title) =>
-            new() { Id = title.Id, Name = title.Name, Adviser = title.Advisers };
+            new() { Id = title.Id, Name = title.Name, Adviser = title.Advisers, Reddit = title.Reddit };
 
         private List<WheelCandidate> EligibleEntries(out int all, out int frozen, out int watched)
         {
@@ -503,11 +504,35 @@ namespace AnimeWheel.Presentation
             return entries;
         }
 
-        private void SaveDraftPack() => SavePack(DraftCandidates(), false);
+        private void SaveDraftPack() => SavePack(DraftCandidates());
 
-        private void SavePack(List<WheelCandidate> entries, bool anime)
+        private void StorePack(string name, List<WheelCandidate> entries)
+        {
+            var group = database.Data.AddGroup(name);
+            var titles = VisibleCatalog().ToDictionary(item => LibraryKey(item.Name));
+            foreach (var item in entries)
+            {
+                string key = LibraryKey(item.Name);
+                if (!titles.TryGetValue(key, out var title))
+                {
+                    title = new CatalogTitle(item.Name, "");
+                    titles.Add(key, title);
+                }
+                title.Advisers = MergeLibraryAdvisers(title.Advisers, item.Adviser);
+                title.Reddit |= item.Reddit;
+                StoreTitle(title);
+                group.TitleIds.Add(title.Id);
+                group.SetWeight(title.Id, item.Weight);
+            }
+        }
+
+        private static bool RepeatedTitles(List<WheelCandidate> entries) =>
+            entries.GroupBy(item => LibraryKey(item.Name)).Any(group => group.Count() > 1);
+
+        private void SavePack(List<WheelCandidate> entries)
         {
             var dialog = Dialog("Сохранить пак");
+            dialog.Add(Text("Пак появится в каталоге. Совпадающие названия свяжутся с существующими карточками.", "muted"));
             var name = Field();
             dialog.Add(FieldLine("Название", name));
             var error = Text("", "error-text");
@@ -526,31 +551,12 @@ namespace AnimeWheel.Presentation
                     error.text = "В паке должно быть от 1 до 1000 вариантов.";
                     return;
                 }
-                if (anime && entries.Any(item => !VisibleCatalog().Any(entry => entry.Id == item.Id)))
+                if (RepeatedTitles(entries))
                 {
-                    error.text = "Сначала добавьте неизвестные тайтлы в базу.";
+                    error.text = "В каталоге названия должны быть уникальными. Уберите повторы или задайте вес.";
                     return;
                 }
-                if (!ChangeData(() =>
-                {
-                    if (anime)
-                    {
-                        foreach (WheelCandidate candidate in entries)
-                        {
-                            CatalogTitle entry = VisibleCatalog().First(item => item.Id == candidate.Id);
-                            entry.Advisers = MergeLibraryAdvisers(entry.Advisers, candidate.Adviser);
-                            StoreTitle(entry);
-                            database.Data.AddToGroup(entry, title);
-                            database.Data.FindGroup(title).SetWeight(entry.Id, candidate.Weight);
-                        }
-                    }
-                    else
-                    {
-                        foreach (WheelCandidate entry in entries)
-                            entry.Id = Guid.NewGuid().ToString("N");
-                        database.Data.Packs.Add(new TextPack { Name = title, Entries = entries });
-                    }
-                }))
+                if (!ChangeData(() => StorePack(title, entries)))
                     return;
                 PrepareSession(title, sessionMode);
                 CloseOverlay();
@@ -599,6 +605,7 @@ namespace AnimeWheel.Presentation
             autoSpin?.Pause();
             spinning = autoSpin = null;
             displayedSessionId = session.Id;
+            celebrationStart = -10;
             wheelZoom = 100;
             landedOptions = null;
             automatic = false;
@@ -645,7 +652,7 @@ namespace AnimeWheel.Presentation
             bool bracket = session.Mode == WheelMode.Tournament;
             var options = session.Options();
             WheelStep last = session.Journal.LastOrDefault(step => step.Seconds > 0);
-            if ((!bracket || !session.Active) && landedOptions == null && session.Pending == null && last != null && !randomBusy)
+            if (!elimination && (!bracket || !session.Active) && landedOptions == null && session.Pending == null && last != null && !randomBusy)
             {
                 landedOptions = WheelAudit.LastLandedOptions(session);
                 if (landedOptions != null)
@@ -681,8 +688,11 @@ namespace AnimeWheel.Presentation
             bool live = session.Pending != null || (session.Active && !showingMatch && last == null);
             var heading = Text(title, "wheel-result");
             var dot = Element("participant-dot");
+            bool victory = session.Winner >= 0 && !showEliminationLanding;
+            if (victory) main.Add(WheelDecorations.WinnerBanner(themes));
             if (live)
             {
+                dot.Add(WheelDecorations.RedditBadge());
                 var line = Row("pointer-title");
                 line.Add(dot);
                 line.Add(heading);
@@ -697,10 +707,13 @@ namespace AnimeWheel.Presentation
                 : last != null ? StepAction(session, last)
                 : elimination ? "Выпавший тайтл выбывает"
                 : bracket ? "Выпавший тайтл проходит дальше" : "Выпавший вариант побеждает";
-            main.Add(Text(caption, "wheel-caption", "center-text"));
+            if (!victory) main.Add(Text(caption, "wheel-caption", "center-text"));
+            int spotlight = victory ? session.Winner : nextMatch ? last.Choice : -1;
+            int highlight = spotlight < 0 ? -1 : sectors.ToList().FindIndex(item => item.Index == spotlight);
             var graphic = new WheelGraphic(themes, sectors.Select(item => session.Candidates[item.Index].Name).ToArray(),
                 elimination, sectors.Select(item => item.Units).ToArray(),
-                sectors.Select(item => themes.ParticipantColor(session, item.Index)).ToArray());
+                sectors.Select(item => themes.ParticipantColor(session, item.Index)).ToArray(),
+                sectors.Select(item => session.Candidates[item.Index].Reddit).ToArray(), highlight);
             if (live)
             {
                 graphic.PointerTitle = heading;
@@ -726,6 +739,8 @@ namespace AnimeWheel.Presentation
                 graphic.style.top = Mathf.Max(0, (bounds.height - diameter) / 2f);
             }
             main.Add(slot);
+            if ((victory || nextMatch) && Time.unscaledTimeAsDouble - celebrationStart < 3.6)
+                main.Add(WheelDecorations.Confetti(themes, celebrationStart));
 
             bool split = !streamView && !compact;
             var controls = split ? Element("wheel-controls") : main;
@@ -980,7 +995,8 @@ namespace AnimeWheel.Presentation
 #endif
         }
 
-        private bool WheelCanSpin() => !randomBusy && CurrentSession is { Active: true, Pending: null };
+        private bool WheelCanSpin() => !randomBusy && CurrentSession is { Active: true, Pending: null } current &&
+            (current.Mode != WheelMode.Elimination || landedOptions == null);
 
         private async void StartSpin()
         {
@@ -1095,9 +1111,48 @@ namespace AnimeWheel.Presentation
             }
             landedOptions = sectors;
             rotation = SectorAngle(sectors, session.Id, step);
+            if (session.Mode == WheelMode.Elimination)
+            {
+                if (currentScreen == Screen.Wheel)
+                {
+                    RenderPage();
+                    AnimateExit(session, sectors, step.Choice);
+                    return;
+                }
+                landedOptions = null;
+            }
+            else celebrationStart = Time.unscaledTimeAsDouble;
             if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel)
                 RenderPage();
             ScheduleNextSpin();
+        }
+
+        private void AnimateExit(WheelSession session, WheelOption[] before, int choice)
+        {
+            int removed = Array.FindIndex(before, item => item.Index == choice);
+            int[] after = session.Options().Select(item => item.Units).ToArray();
+            double start = Time.unscaledTimeAsDouble;
+            IVisualElementScheduledItem exit = null;
+            exit = app.schedule.Execute(() =>
+            {
+                if (landedOptions != before || CurrentSession != session)
+                {
+                    exit.Pause();
+                    return;
+                }
+                float t = (float)(Time.unscaledTimeAsDouble - start - .32) / .56f;
+                if (t < 1f)
+                {
+                    if (t > 0 && currentScreen == Screen.Wheel && wheelGraphic?.panel != null)
+                        wheelGraphic.Collapse(removed, after, Mathf.SmoothStep(0, 1, t));
+                    return;
+                }
+                exit.Pause();
+                landedOptions = null;
+                if (session.Winner >= 0) celebrationStart = Time.unscaledTimeAsDouble;
+                if (currentScreen == Screen.Wheel) RenderPage();
+                ScheduleNextSpin();
+            }).Every(16);
         }
 
         private void ScheduleNextSpin()
